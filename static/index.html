@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG 管理平台</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;color:#333}
+.header{background:#1a1a2e;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.header h1{font-size:20px}
+.header .status{font-size:13px;padding:4px 12px;border-radius:12px;background:#00b894;color:#fff}
+.container{max-width:1400px;margin:0 auto;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.card h2{font-size:16px;margin-bottom:16px;color:#1a1a2e;border-bottom:2px solid #6c5ce7;padding-bottom:8px;display:inline-block}
+.full-width{grid-column:1/-1}
+.form-group{margin-bottom:12px}
+.form-group label{display:block;font-size:13px;color:#666;margin-bottom:4px;font-weight:500}
+.form-group input,.form-group textarea,.form-group select{width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px;transition:border-color .2s}
+.form-group input:focus,.form-group textarea:focus,.form-group select:focus{outline:none;border-color:#6c5ce7}
+textarea{resize:vertical;min-height:80px}
+.btn{padding:8px 20px;border:none;border-radius:8px;font-size:14px;cursor:pointer;transition:all .2s;font-weight:500}
+.btn-primary{background:#6c5ce7;color:#fff}
+.btn-primary:hover{background:#5a4bd1}
+.btn-danger{background:#e74c3c;color:#fff}
+.btn-danger:hover{background:#c0392b}
+.btn-secondary{background:#b2bec3;color:#fff}
+.btn-secondary:hover{background:#636e72}
+.btn-sm{padding:4px 12px;font-size:12px}
+.file-upload{border:2px dashed #ddd;border-radius:12px;padding:30px;text-align:center;cursor:pointer;transition:border-color .2s}
+.file-upload:hover{border-color:#6c5ce7}
+.file-upload input{display:none}
+.progress{height:6px;background:#eee;border-radius:3px;margin:12px 0;overflow:hidden}
+.progress-bar{height:100%;background:#6c5ce7;border-radius:3px;transition:width .3s;width:0}
+.answer-box{background:#f8f9fa;border-radius:8px;padding:16px;min-height:120px;white-space:pre-wrap;line-height:1.6;font-size:14px;max-height:500px;overflow-y:auto}
+.chat-history{max-height:400px;overflow-y:auto}
+.chat-item{margin-bottom:12px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5}
+.chat-item.user{background:#e3f2fd;margin-left:20px}
+.chat-item.assistant{background:#f3e5f5;margin-right:20px}
+.chat-item .role{font-size:11px;color:#999;margin-bottom:4px}
+.doc-list{max-height:300px;overflow-y:auto}
+.doc-item{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid #f0f0f0;font-size:13px}
+.doc-item:last-child{border-bottom:none}
+.doc-item:hover{background:#f8f9fa}
+.doc-info{flex:1}
+.doc-info .name{font-weight:500;color:#1a1a2e}
+.doc-info .meta{font-size:11px;color:#999;margin-top:2px}
+.source-item{font-size:12px;padding:6px 10px;background:#f8f9fa;border-radius:6px;margin-bottom:6px;border-left:3px solid #6c5ce7}
+.source-item .score{color:#6c5ce7;font-weight:600}
+.tabs{display:flex;gap:0;margin-bottom:16px;border-bottom:2px solid #eee}
+.tab{padding:8px 20px;cursor:pointer;font-size:14px;color:#999;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
+.tab.active{color:#6c5ce7;border-bottom-color:#6c5ce7}
+.tab-content{display:none}
+.tab-content.active{display:block}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.stat-card{background:#f8f9fa;border-radius:8px;padding:14px;text-align:center}
+.stat-card .value{font-size:24px;font-weight:700;color:#6c5ce7}
+.stat-card .label{font-size:12px;color:#999;margin-top:4px}
+.toast{position:fixed;top:20px;right:20px;padding:12px 20px;border-radius:8px;color:#fff;font-size:14px;z-index:1000;animation:slideIn .3s ease}
+.toast.success{background:#00b894}
+.toast.error{background:#e74c3c}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500}
+.badge-success{background:#00b894;color:#fff}
+.badge-warning{background:#fdcb6e;color:#333}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>RAG 智能问答管理平台</h1>
+  <span class="status" id="sysStatus">检查中...</span>
+</div>
+
+<div class="container">
+  <div class="card">
+    <h2>文档管理</h2>
+    <div class="file-upload" id="uploadZone">
+      <input type="file" id="fileInput" accept=".pdf">
+      <div>点击上传或拖拽 PDF 文件到此处</div>
+      <div style="font-size:12px;color:#999;margin-top:8px">支持设备维修手册、制度文档等 PDF 格式</div>
+    </div>
+    <div class="progress" id="uploadProgress"><div class="progress-bar" id="progressBar"></div></div>
+    <div style="margin-top:12px">
+      <button class="btn btn-primary" onclick="loadDocuments()">刷新列表</button>
+    </div>
+    <div class="doc-list" id="docList"></div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('query')">智能问答</div>
+      <div class="tab" onclick="switchTab('history')">会话历史</div>
+      <div class="tab" onclick="switchTab('settings')">系统设置</div>
+    </div>
+
+    <div class="tab-content active" id="tab-query">
+      <div class="form-group">
+        <label>提问</label>
+        <textarea id="question" placeholder="例如：设备故障代码E001怎么处理？"></textarea>
+      </div>
+      <div style="display:flex;gap:12px;margin-bottom:12px">
+        <div class="form-group" style="flex:1">
+          <label>会话 ID（留空自动生成）</label>
+          <input id="sessionId" placeholder="自动生成">
+        </div>
+        <div class="form-group" style="flex:1">
+          <label>返回数量 Top-K</label>
+          <input id="topK" type="number" value="5" min="1" max="20">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" onclick="askQuestion()">提问</button>
+        <button class="btn btn-secondary" onclick="clearInput()">清空</button>
+      </div>
+      <div style="margin-top:16px">
+        <strong style="font-size:13px;color:#666">回答：</strong>
+        <div class="answer-box" id="answerBox">等待提问...</div>
+      </div>
+      <div style="margin-top:12px">
+        <strong style="font-size:13px;color:#666">参考来源：</strong>
+        <div id="sourcesBox"></div>
+      </div>
+    </div>
+
+    <div class="tab-content" id="tab-history">
+      <div class="form-group">
+        <label>会话 ID</label>
+        <div style="display:flex;gap:8px">
+          <input id="historySessionId" placeholder="输入会话 ID">
+          <button class="btn btn-primary btn-sm" onclick="loadHistory()">加载</button>
+          <button class="btn btn-danger btn-sm" onclick="clearHistory()">清除</button>
+        </div>
+      </div>
+      <div class="chat-history" id="chatHistory"></div>
+    </div>
+
+    <div class="tab-content" id="tab-settings">
+      <div class="form-group">
+        <label>OpenAI API Key</label>
+        <input id="apiKey" type="password" placeholder="sk-...">
+      </div>
+      <div class="form-group">
+        <label>API Base URL（兼容中转服务）</label>
+        <input id="baseUrl" placeholder="https://api.openai.com/v1">
+      </div>
+      <div style="display:flex;gap:12px">
+        <div class="form-group" style="flex:1">
+          <label>对话模型</label>
+          <input id="chatModel" placeholder="gpt-4o-mini">
+        </div>
+        <div class="form-group" style="flex:1">
+          <label>Embedding 模型</label>
+          <input id="embedModel" placeholder="text-embedding-3-small">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Temperature</label>
+        <input id="temperature" type="number" step="0.1" min="0" max="2" placeholder="0.3">
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
+        <button class="btn btn-secondary" onclick="clearCache()">清除缓存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card full-width">
+    <h2>系统概览</h2>
+    <div class="stats" id="statsBox">
+      <div class="stat-card"><div class="value">-</div><div class="label">文档数</div></div>
+      <div class="stat-card"><div class="value">-</div><div class="label">Chunk 总数</div></div>
+      <div class="stat-card"><div class="value">-</div><div class="label">总页数</div></div>
+      <div class="stat-card"><div class="value">-</div><div class="label">Redis</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+
+function showToast(msg, type='success'){
+  const t=document.createElement('div');
+  t.className='toast '+type;
+  t.textContent=msg;
+  document.body.appendChild(t);
+  setTimeout(()=>t.remove(),3000);
+}
+
+async function checkStatus(){
+  try{
+    const r=await fetch(API+'/admin/status');
+    const d=await r.json();
+    document.getElementById('sysStatus').textContent=d.openai_configured?'OpenAI 已配置':'未配置 API Key';
+    document.getElementById('sysStatus').className='status '+(d.openai_configured?'badge-success':'badge-warning');
+    document.getElementById('sysStatus').style.background=d.openai_configured?'#00b894':'#fdcb6e';
+    document.getElementById('sysStatus').style.color=d.openai_configured?'#fff':'#333';
+    document.getElementById('apiKey').value=d.openai_configured?'***已配置***':'';
+    document.getElementById('chatModel').value=d.openai_model||'';
+    document.getElementById('embedModel').value=d.embedding_model||'';
+    document.getElementById('temperature').value=d.temperature||0.3;
+  }catch(e){}
+}
+
+function switchTab(tab){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+  document.querySelector(`.tab:nth-child(${tab==='query'?1:tab==='history'?2:3})`).classList.add('active');
+  document.getElementById('tab-'+tab).classList.add('active');
+}
+
+async function loadDocuments(){
+  const r=await fetch(API+'/document/list');
+  const docs=await r.json();
+  const list=document.getElementById('docList');
+  if(!docs.length){list.innerHTML='<div style="text-align:center;color:#999;padding:20px">暂无文档</div>';return}
+  list.innerHTML=docs.map(d=>`
+    <div class="doc-item">
+      <div class="doc-info">
+        <div class="name">${d.name}</div>
+        <div class="meta">${d.total_pages}页 | ${d.chunk_count} chunks | ${d.status}</div>
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="deleteDoc('${d.id}')">删除</button>
+    </div>`).join('');
+}
+
+async function deleteDoc(id){
+  if(!confirm('确定删除该文档？'))return;
+  await fetch(API+'/document/'+id,{method:'DELETE'});
+  showToast('文档已删除');
+  loadDocuments();loadStats();
+}
+
+async function uploadFile(){
+  const file=document.getElementById('fileInput').files[0];
+  if(!file)return;
+  const bar=document.getElementById('progressBar');
+  bar.style.width='30%';
+  const form=new FormData();
+  form.append('file',file);
+  const r=await fetch(API+'/document/upload',{method:'POST',body:form});
+  bar.style.width='100%';
+  const d=await r.json();
+  showToast(`上传成功：${d.document_name} (${d.total_pages}页, ${d.chunk_count} chunks)`);
+  setTimeout(()=>bar.style.width='0',1000);
+  loadDocuments();loadStats();
+}
+
+async function askQuestion(){
+  const q=document.getElementById('question').value.trim();
+  if(!q){showToast('请输入问题','error');return}
+  const sid=document.getElementById('sessionId').value.trim()||null;
+  const topK=parseInt(document.getElementById('topK').value)||5;
+  document.getElementById('answerBox').textContent='思考中...';
+  document.getElementById('sourcesBox').innerHTML='';
+  const r=await fetch(API+'/rag/query',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({question:q,session_id:sid,top_k:topK})
+  });
+  const d=await r.json();
+  document.getElementById('answerBox').textContent=d.answer;
+  document.getElementById('sessionId').value=d.session_id;
+  document.getElementById('sourcesBox').innerHTML=d.sources.map(s=>
+    `<div class="source-item"><span class="score">${s.score}</span> | ${s.document_name} P${s.page_number} ${s.heading||''}<br><span style="color:#999">${s.snippet}</span></div>`
+  ).join('');
+}
+
+async function loadHistory(){
+  const sid=document.getElementById('historySessionId').value.trim();
+  if(!sid){showToast('请输入会话 ID','error');return}
+  const r=await fetch(API+'/rag/history/'+sid);
+  const d=await r.json();
+  const box=document.getElementById('chatHistory');
+  box.innerHTML=d.history.map(h=>
+    `<div class="chat-item ${h.role}"><div class="role">${h.role==='user'?'用户':'助手'}</div>${h.content}</div>`
+  ).join('');
+}
+
+async function clearHistory(){
+  const sid=document.getElementById('historySessionId').value.trim();
+  if(!sid){showToast('请输入会话 ID','error');return}
+  if(!confirm('确定清除该会话历史？'))return;
+  await fetch(API+'/rag/history/'+sid,{method:'DELETE'});
+  showToast('历史已清除');
+  document.getElementById('chatHistory').innerHTML='';
+}
+
+async function saveConfig(){
+  const body={};
+  const ak=document.getElementById('apiKey').value.trim();
+  if(ak&&ak!=='***已配置***')body.openai_api_key=ak;
+  const bu=document.getElementById('baseUrl').value.trim();
+  if(bu)body.openai_base_url=bu;
+  const cm=document.getElementById('chatModel').value.trim();
+  if(cm)body.openai_model=cm;
+  const em=document.getElementById('embedModel').value.trim();
+  if(em)body.embedding_model=em;
+  const t=parseFloat(document.getElementById('temperature').value);
+  if(!isNaN(t))body.temperature=t;
+  await fetch(API+'/admin/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  showToast('配置已保存（重启服务后生效）');
+}
+
+async function clearCache(){
+  if(!confirm('确定清除所有缓存？'))return;
+  await fetch(API+'/admin/cache/clear',{method:'POST'});
+  showToast('缓存已清除');
+}
+
+async function loadStats(){
+  const r=await fetch(API+'/admin/stats');
+  const d=await r.json();
+  const stats=document.getElementById('statsBox').children;
+  stats[0].querySelector('.value').textContent=d.document_count;
+  stats[1].querySelector('.value').textContent=d.total_chunks;
+  stats[2].querySelector('.value').textContent=d.total_pages;
+  stats[3].querySelector('.value').textContent=d.redis_connected?'正常':'离线';
+  stats[3].querySelector('.value').style.color=d.redis_connected?'#00b894':'#e74c3c';
+}
+
+function clearInput(){
+  document.getElementById('question').value='';
+  document.getElementById('answerBox').textContent='等待提问...';
+  document.getElementById('sourcesBox').innerHTML='';
+}
+
+document.getElementById('uploadZone').addEventListener('click',()=>document.getElementById('fileInput').click());
+document.getElementById('uploadZone').addEventListener('dragover',e=>{e.preventDefault();e.target.style.borderColor='#6c5ce7'});
+document.getElementById('uploadZone').addEventListener('dragleave',e=>{e.target.style.borderColor='#ddd'});
+document.getElementById('uploadZone').addEventListener('drop',e=>{
+  e.preventDefault();
+  e.target.style.borderColor='#ddd';
+  document.getElementById('fileInput').files=e.dataTransfer.files;
+  uploadFile();
+});
+document.getElementById('fileInput').addEventListener('change',uploadFile);
+document.getElementById('question').addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')askQuestion()});
+
+checkStatus();loadDocuments();loadStats();
+</script>
+</body>
+</html>

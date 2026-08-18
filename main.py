@@ -1,140 +1,55 @@
 import os
+import logging
 from pathlib import Path
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, UploadFile, File, Form
-from pydantic import BaseModel
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 
-from document_parser.pipeline import DocumentParserPipeline
+from api.rag_routes import router as rag_router
+from api.document_routes import router as document_router
+from api.admin_routes import router as admin_router
 
-app = FastAPI(title="RAG 服务", version="1.0.0")
-
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/ragdb")
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
-
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads"))
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
-class QueryRequest(BaseModel):
-    question: str
-    top_k: int = 5
-    user_id: str | None = None
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
-class QueryResponse(BaseModel):
-    question: str
-    answer: str
-    sources: list[str]
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        from storage.pgvector_store import init_db
+        init_db()
+        logger.info("数据库初始化成功")
+    except Exception as e:
+        logger.warning(f"数据库未连接，问答功能暂不可用: {e}")
+        logger.warning("请先启动 PGVector 和 Redis: docker compose up -d db redis")
+    yield
 
 
-class ParseResult(BaseModel):
-    file_name: str
-    total_pages: int
-    chunks: list[dict]
-    markdown_preview: str
+app = FastAPI(title="RAG 智能问答服务", version="2.0.0", lifespan=lifespan)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-class ParseSummary(BaseModel):
-    file_name: str
-    total_pages: int
-    total_chunks: int
-    pages: list[dict]
+app.include_router(rag_router)
+app.include_router(document_router)
+app.include_router(admin_router)
+
+static_dir = Path(__file__).parent / "static"
+if static_dir.exists():
+    app.mount("/ui", StaticFiles(directory=str(static_dir), html=True), name="static")
 
 
 @app.get("/")
 def home():
     return {
-        "message": "RAG 服务运行中",
-        "database": DATABASE_URL,
-        "redis": REDIS_URL,
+        "message": "RAG 智能问答服务 v2.0",
+        "docs": "/docs",
+        "management_ui": "/ui",
     }
-
-
-@app.post("/rag/query", response_model=QueryResponse)
-def rag_query(req: QueryRequest):
-    answer = f"这是关于「{req.question}」的答案"
-    sources = ["制度文档A.pdf", "员工手册B.pdf"]
-
-    return QueryResponse(
-        question=req.question,
-        answer=answer,
-        sources=sources,
-    )
-
-
-@app.post("/detail/query", response_model=QueryResponse)
-def detail_query(req: QueryRequest):
-    answer = f"这是关于「{req.question}」的答案"
-    sources = ["制度文档A.pdf"]
-
-    return QueryResponse(
-        question=req.question,
-        answer=answer,
-        sources=sources,
-    )
-
-
-@app.post("/document/parse", response_model=ParseResult)
-async def parse_document(
-    file: UploadFile = File(...),
-    chunk_size: int = Form(500),
-    chunk_overlap: int = Form(50),
-):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        return {"error": "仅支持 PDF 文件"}
-
-    file_path = UPLOAD_DIR / file.filename
-    content = await file.read()
-    file_path.write_bytes(content)
-
-    pipeline = DocumentParserPipeline(
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-    )
-    doc = pipeline.process(str(file_path))
-    chunks = pipeline.to_chunks(doc)
-    markdown = pipeline.to_markdown(doc)
-
-    return ParseResult(
-        file_name=file.filename,
-        total_pages=doc.total_pages,
-        chunks=chunks,
-        markdown_preview=markdown[:3000],
-    )
-
-
-@app.post("/document/parse-summary", response_model=ParseSummary)
-async def parse_document_summary(
-    file: UploadFile = File(...),
-    chunk_size: int = Form(500),
-    chunk_overlap: int = Form(50),
-):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        return {"error": "仅支持 PDF 文件"}
-
-    file_path = UPLOAD_DIR / file.filename
-    content = await file.read()
-    file_path.write_bytes(content)
-
-    pipeline = DocumentParserPipeline(
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-    )
-    doc = pipeline.process(str(file_path))
-    chunks = pipeline.to_chunks(doc)
-
-    pages_summary = []
-    for page in doc.pages:
-        pages_summary.append({
-            "page_number": page.page_number,
-            "text_blocks": len(page.text_blocks),
-            "tables": len(page.tables),
-            "headings": [b.text for b in page.text_blocks if b.block_type == "heading"],
-        })
-
-    return ParseSummary(
-        file_name=file.filename,
-        total_pages=doc.total_pages,
-        total_chunks=len(chunks),
-        pages=pages_summary,
-    )
