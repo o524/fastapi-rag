@@ -42,7 +42,7 @@ def rag_query(req: QueryRequest):
 @app.post("/detail/query", response_model=QueryResponse)
 def detail_query(req: QueryRequest):
     answer = f"这是关于「{req.question}」的答案"
-    sources = ["制度.文档A.pdf", "大家小心"]
+    sources = ["制度.文档A.pdf", "大家小心","大家小心"]
 
     return QueryResponse(
         question=req.question,
