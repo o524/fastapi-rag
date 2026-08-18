@@ -39,3 +39,13 @@ def rag_query(req: QueryRequest):
         answer=answer,
         sources=sources,
     )
+@app.post("/detail/query", response_model=QueryResponse)
+def detail_query(req: QueryRequest):
+    answer = f"这是关于「{req.question}」的答案"
+    sources = ["制度文档A.pdf"]
+
+    return QueryResponse(
+        question=req.question,
+        answer=answer,
+        sources=sources,
+    )
