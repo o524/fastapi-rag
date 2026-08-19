@@ -1,0 +1,264 @@
+/*
+ * 全局 CSS 重置 + 响应式全屏方案
+ *
+ * 避坑指南：
+ * 1. 必须同时设置 html,body{width:100%;height:100%} 才能填满视口
+ * 2. 使用 flex 布局时，flex 子元素需要 min-width:0 或 width:0 防止溢出
+ * 3. 不要用 vw/vh 做固定尺寸，用百分比 + rem 更稳定
+ * 4. 暗色/亮色主题通过 CSS 变量切换，避免 JS 操作 DOM 样式
+ */
+:root {
+    --bg: #0d1117;
+    --bg-panel: #161b22;
+    --bg-card: #1c2128;
+    --text: #e6edf3;
+    --text-secondary: #8b949e;
+    --border: #30363d;
+    --primary: #58a6ff;
+    --primary-hover: #79c0ff;
+    --success: #3fb950;
+    --danger: #f85149;
+    --warning: #d2991d;
+    --input-bg: #0d1117;
+    --sidebar-width: 260px;
+}
+
+[data-theme="light"] {
+    --bg: #ffffff;
+    --bg-panel: #f6f8fa;
+    --bg-card: #ffffff;
+    --text: #1f2328;
+    --text-secondary: #656d76;
+    --border: #d0d7de;
+    --input-bg: #f6f8fa;
+}
+
+/* ===== 核心：全屏 Flex 布局 ===== */
+*,
+*::before,
+*::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* 全局 Flex 布局容器 */
+.app-layout {
+    display: flex;
+    width: 100%;
+    height: 100%;
+}
+
+/* 侧边栏 */
+.app-sidebar {
+    width: var(--sidebar-width);
+    flex-shrink: 0;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.2s;
+    overflow: hidden;
+}
+
+.app-sidebar.collapsed {
+    width: 0;
+    border: none;
+}
+
+/* 主内容区 */
+.app-main {
+    flex: 1;
+    min-width: 0;        /* 关键：防止 flex 子元素溢出 */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* 顶部栏 */
+.app-topbar {
+    height: 48px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 12px;
+    background: var(--bg-panel);
+}
+
+/* 内容滚动区 */
+.app-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 5%;     /* 用百分比而非固定 px，自适应 */
+    min-height: 0;
+}
+
+/* 底部输入区 */
+.app-input-area {
+    flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    padding: 16px 5%;
+    background: var(--bg-panel);
+}
+
+/* ===== 通用组件 ===== */
+.btn {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    transition: background 0.15s;
+}
+.btn:hover { background: var(--primary-hover); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-outline {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+.btn-outline:hover { background: var(--border); }
+
+.btn-danger { background: var(--danger); }
+.btn-danger:hover { background: #ff6b6b; }
+
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+}
+
+.form-group { margin-bottom: 14px; }
+.form-group label {
+    display: block;
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+    font-weight: 500;
+}
+.form-group input,
+.form-group select,
+.form-group textarea {
+    width: 100%;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    transition: border-color 0.15s;
+}
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.15);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+th {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: 12px;
+}
+td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+
+/* 角色标签 */
+.badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 400;
+}
+.badge.admin { background: rgba(88, 166, 255, 0.15); color: var(--primary); }
+.badge.user { background: rgba(63, 185, 80, 0.15); color: var(--success); }
+.badge.viewer { background: rgba(248, 81, 73, 0.15); color: var(--danger); }
+.badge.active { background: rgba(63, 185, 80, 0.15); color: var(--success); }
+
+/* 模态框 */
+.modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 90%;
+    max-width: 480px;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+/* Toast 通知 */
+.toast-container {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.toast {
+    padding: 10px 18px;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 13px;
+    animation: slideIn 0.3s ease;
+    max-width: 360px;
+}
+.toast.success { background: var(--success); }
+.toast.error { background: var(--danger); }
+.toast.warning { background: var(--warning); }
+
+@keyframes slideIn {
+    from { transform: translateX(120%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+/* 响应式 */
+@media (max-width: 768px) {
+    .app-sidebar { display: none; }
+    .app-content { padding: 12px 3%; }
+    .app-input-area { padding: 10px 3%; }
+}

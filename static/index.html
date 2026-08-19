@@ -1,342 +1,510 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAG 管理平台</title>
+<title>RAG 智能问答</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <style>
+:root{--bg:#0d1117;--bg-panel:#161b22;--bg-sidebar:#0d1117;--text:#e6edf3;--text-secondary:#8b949e;--border:#30363d;--primary:#58a6ff;--primary-hover:#79c0ff;--success:#3fb950;--danger:#f85149;--warning:#d2991d;--chat-user:#1f6feb22;--chat-ai:#161b22;--code-bg:#0d1117;--input-bg:#0d1117}
+[data-theme="light"]{--bg:#ffffff;--bg-panel:#f6f8fa;--bg-sidebar:#f6f8fa;--text:#1f2328;--text-secondary:#656d76;--border:#d0d7de;--chat-user:#ddf4ff;--chat-ai:#f6f8fa;--code-bg:#f6f8fa;--input-bg:#f6f8fa}
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;color:#333}
-.header{background:#1a1a2e;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
-.header h1{font-size:20px}
-.header .status{font-size:13px;padding:4px 12px;border-radius:12px;background:#00b894;color:#fff}
-.container{max-width:1400px;margin:0 auto;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
-.card h2{font-size:16px;margin-bottom:16px;color:#1a1a2e;border-bottom:2px solid #6c5ce7;padding-bottom:8px;display:inline-block}
-.full-width{grid-column:1/-1}
-.form-group{margin-bottom:12px}
-.form-group label{display:block;font-size:13px;color:#666;margin-bottom:4px;font-weight:500}
-.form-group input,.form-group textarea,.form-group select{width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px;transition:border-color .2s}
-.form-group input:focus,.form-group textarea:focus,.form-group select:focus{outline:none;border-color:#6c5ce7}
-textarea{resize:vertical;min-height:80px}
-.btn{padding:8px 20px;border:none;border-radius:8px;font-size:14px;cursor:pointer;transition:all .2s;font-weight:500}
-.btn-primary{background:#6c5ce7;color:#fff}
-.btn-primary:hover{background:#5a4bd1}
-.btn-danger{background:#e74c3c;color:#fff}
-.btn-danger:hover{background:#c0392b}
-.btn-secondary{background:#b2bec3;color:#fff}
-.btn-secondary:hover{background:#636e72}
-.btn-sm{padding:4px 12px;font-size:12px}
-.file-upload{border:2px dashed #ddd;border-radius:12px;padding:30px;text-align:center;cursor:pointer;transition:border-color .2s}
-.file-upload:hover{border-color:#6c5ce7}
-.file-upload input{display:none}
-.progress{height:6px;background:#eee;border-radius:3px;margin:12px 0;overflow:hidden}
-.progress-bar{height:100%;background:#6c5ce7;border-radius:3px;transition:width .3s;width:0}
-.answer-box{background:#f8f9fa;border-radius:8px;padding:16px;min-height:120px;white-space:pre-wrap;line-height:1.6;font-size:14px;max-height:500px;overflow-y:auto}
-.chat-history{max-height:400px;overflow-y:auto}
-.chat-item{margin-bottom:12px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5}
-.chat-item.user{background:#e3f2fd;margin-left:20px}
-.chat-item.assistant{background:#f3e5f5;margin-right:20px}
-.chat-item .role{font-size:11px;color:#999;margin-bottom:4px}
-.doc-list{max-height:300px;overflow-y:auto}
-.doc-item{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid #f0f0f0;font-size:13px}
-.doc-item:last-child{border-bottom:none}
-.doc-item:hover{background:#f8f9fa}
-.doc-info{flex:1}
-.doc-info .name{font-weight:500;color:#1a1a2e}
-.doc-info .meta{font-size:11px;color:#999;margin-top:2px}
-.source-item{font-size:12px;padding:6px 10px;background:#f8f9fa;border-radius:6px;margin-bottom:6px;border-left:3px solid #6c5ce7}
-.source-item .score{color:#6c5ce7;font-weight:600}
-.tabs{display:flex;gap:0;margin-bottom:16px;border-bottom:2px solid #eee}
-.tab{padding:8px 20px;cursor:pointer;font-size:14px;color:#999;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
-.tab.active{color:#6c5ce7;border-bottom-color:#6c5ce7}
-.tab-content{display:none}
-.tab-content.active{display:block}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
-.stat-card{background:#f8f9fa;border-radius:8px;padding:14px;text-align:center}
-.stat-card .value{font-size:24px;font-weight:700;color:#6c5ce7}
-.stat-card .label{font-size:12px;color:#999;margin-top:4px}
-.toast{position:fixed;top:20px;right:20px;padding:12px 20px;border-radius:8px;color:#fff;font-size:14px;z-index:1000;animation:slideIn .3s ease}
-.toast.success{background:#00b894}
-.toast.error{background:#e74c3c}
-@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
-.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500}
-.badge-success{background:#00b894;color:#fff}
-.badge-warning{background:#fdcb6e;color:#333}
+html,body{width:100%;height:100%;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif;background:var(--bg);color:var(--text);display:flex}
+.sidebar{width:260px;background:var(--bg-sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;transition:width .2s}
+.sidebar.collapsed{width:0;overflow:hidden;border:none}
+.sidebar-header{padding:16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;min-height:53px}
+.sidebar-header .logo{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.sidebar-header .logo .dot{width:8px;height:8px;border-radius:50%;background:var(--success)}
+.sidebar-sessions{flex:1;overflow-y:auto;padding:8px}
+.sidebar-sessions .session-item{padding:10px 12px;border-radius:6px;cursor:pointer;font-size:13px;margin-bottom:2px;display:flex;align-items:center;justify-content:space-between;transition:background .15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-sessions .session-item:hover{background:var(--border)}
+.sidebar-sessions .session-item.active{background:rgba(88,166,255,.15)}
+.sidebar-sessions .session-item .sid{overflow:hidden;text-overflow:ellipsis;flex:1}
+.sidebar-sessions .session-item .del{opacity:0;cursor:pointer;padding:2px 6px;border-radius:3px;font-size:11px;flex-shrink:0;margin-left:4px}
+.sidebar-sessions .session-item:hover .del{opacity:.6}
+.sidebar-sessions .session-item .del:hover{opacity:1;background:var(--danger);color:#fff}
+.sidebar-footer{padding:12px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;width:0}
+.topbar{height:48px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 20px;gap:12px;flex-shrink:0;background:var(--bg-panel)}
+.topbar .toggle-sidebar{background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:18px;padding:4px 8px;border-radius:4px;display:flex;align-items:center}
+.topbar .toggle-sidebar:hover{background:var(--border);color:var(--text)}
+.topbar .model-info{font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+.topbar .model-info .badge{background:var(--border);padding:2px 8px;border-radius:10px;font-size:11px}
+.topbar .spacer{flex:1}
+.topbar .btn-sm{background:var(--border);border:none;color:var(--text);padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.topbar .btn-sm:hover{background:var(--primary);color:#fff}
+.topbar select{background:var(--input-bg);border:1px solid var(--border);color:var(--text);padding:3px 8px;border-radius:4px;font-size:11px;cursor:pointer}
+.chat-area{flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.chat-messages{flex:1;overflow-y:auto;padding:24px 5%;display:flex;flex-direction:column;gap:20px}
+.welcome{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 5%}
+.welcome .icon{font-size:56px;margin-bottom:16px;opacity:.8}
+.welcome h2{font-size:22px;margin-bottom:8px;font-weight:600}
+.welcome p{color:var(--text-secondary);font-size:14px;max-width:500px;line-height:1.6}
+.welcome .tips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:20px;max-width:600px}
+.welcome .tip{background:var(--bg-panel);border:1px solid var(--border);padding:8px 14px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .15s;color:var(--text-secondary)}
+.welcome .tip:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.chat-msg{display:flex;gap:14px;animation:fadeIn .3s ease;width:100%}
+.chat-msg.user{flex-direction:row-reverse}
+.chat-msg .avatar{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.chat-msg.user .avatar{background:var(--primary);color:#fff}
+.chat-msg.assistant .avatar{background:var(--success);color:#fff}
+.chat-msg .bubble{max-width:85%;padding:12px 18px;border-radius:8px;line-height:1.65;font-size:14px;overflow-x:auto}
+.chat-msg.user .bubble{background:var(--primary);color:#fff}
+.chat-msg.assistant .bubble{background:var(--chat-ai);border:1px solid var(--border)}
+.chat-msg .bubble p{margin:4px 0}
+.chat-msg .bubble p:first-child{margin-top:0}
+.chat-msg .bubble p:last-child{margin-bottom:0}
+.chat-msg .bubble pre{background:var(--code-bg);border-radius:6px;padding:14px 16px;overflow-x:auto;margin:10px 0;font-size:13px;border:1px solid var(--border)}
+.chat-msg .bubble code{font-family:'JetBrains Mono','Cascadia Code','Fira Code',monospace;font-size:13px}
+.chat-msg .bubble :not(pre)>code{background:var(--border);padding:1px 5px;border-radius:3px;font-size:12px}
+.chat-msg .bubble table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}
+.chat-msg .bubble td,.chat-msg .bubble th{border:1px solid var(--border);padding:6px 12px;text-align:left}
+.chat-msg .bubble th{background:var(--bg);font-weight:600}
+.chat-msg .bubble ul,.chat-msg .bubble ol{padding-left:22px;margin:6px 0}
+.chat-msg .bubble li{margin:2px 0}
+.chat-msg .bubble blockquote{border-left:3px solid var(--primary);padding:4px 0 4px 14px;margin:8px 0;color:var(--text-secondary)}
+.chat-msg .bubble h1,.chat-msg .bubble h2,.chat-msg .bubble h3{margin:10px 0 4px;font-weight:600}
+.chat-msg .bubble h1{font-size:18px}.chat-msg .bubble h2{font-size:16px}.chat-msg .bubble h3{font-size:14px}
+.msg-actions{display:flex;gap:6px;margin-top:5px;opacity:0;transition:opacity .15s}
+.chat-msg:hover .msg-actions{opacity:1}
+.msg-actions button{border:1px solid var(--border);background:var(--bg-panel);color:var(--text-secondary);border-radius:4px;padding:2px 7px;font-size:11px;cursor:pointer}
+.msg-actions button:hover{color:var(--text);border-color:var(--primary)}
+.sources-bar{font-size:12px;color:var(--text-secondary);padding:6px 0;margin:0;width:100%;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.sources-bar .src-label{font-weight:600;color:var(--text-secondary);flex-shrink:0}
+.sources-bar .src-item{background:var(--bg-panel);border:1px solid var(--border);padding:3px 10px;border-radius:12px;font-size:11px;cursor:pointer;display:flex;align-items:center;gap:4px}
+.sources-bar .src-item:hover{border-color:var(--primary)}
+.sources-bar .src-score{color:var(--primary);font-weight:600}
+.input-area{border-top:1px solid var(--border);padding:16px 5%;background:var(--bg-panel);flex-shrink:0}
+.input-row{max-width:100%;display:flex;gap:10px;align-items:flex-end}
+.input-row textarea{flex:1;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:12px 16px;color:var(--text);font-size:14px;font-family:inherit;resize:none;min-height:48px;max-height:160px;line-height:1.5;transition:border-color .15s}
+.input-row textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px rgba(88,166,255,.15)}
+.input-row .send-btn{background:var(--primary);color:#fff;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:500;transition:all .15s;white-space:nowrap;min-width:70px}
+.input-row .send-btn:hover{background:var(--primary-hover)}
+.input-row .send-btn:disabled{opacity:.5;cursor:not-allowed}
+.input-hint{max-width:100%;margin:6px 0 0;display:flex;gap:16px;font-size:11px;color:var(--text-secondary);align-items:center;flex-wrap:wrap}
+.input-hint kbd{background:var(--border);padding:1px 5px;border-radius:3px;font-size:10px;font-family:inherit}
+.input-hint select{background:var(--input-bg);border:1px solid var(--border);color:var(--text);padding:2px 6px;border-radius:4px;font-size:11px;cursor:pointer}
+.export-menu{position:relative;display:inline-block}
+.export-dropdown{display:none;position:absolute;bottom:100%;right:0;background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;padding:4px;z-index:100;min-width:120px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.export-menu:hover .export-dropdown{display:block}
+.export-dropdown button{display:block;width:100%;text-align:left;padding:6px 12px;background:none;border:none;color:var(--text);cursor:pointer;font-size:12px;border-radius:4px}
+.export-dropdown button:hover{background:var(--border)}
+.toast-container{position:fixed;top:16px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+.toast{padding:10px 18px;border-radius:6px;color:#fff;font-size:13px;animation:slideIn .3s ease;box-shadow:0 4px 12px rgba(0,0,0,.3);max-width:360px}
+.toast.success{background:var(--success)}.toast.error{background:var(--danger)}.toast.warning{background:var(--warning)}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideIn{from{transform:translateX(120%);opacity:0}to{transform:translateX(0);opacity:1}}
+.cursor-blink{animation:blink 1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.loading-dots{display:inline-flex;gap:4px;padding:4px 0}
+.loading-dots span{width:6px;height:6px;background:var(--text-secondary);border-radius:50%;animation:bounce 1.4s infinite ease-in-out}
+.loading-dots span:nth-child(1){animation-delay:0s}.loading-dots span:nth-child(2){animation-delay:.2s}.loading-dots span:nth-child(3){animation-delay:.4s}
+@keyframes bounce{0%,80%,100%{transform:scale(0)}40%{transform:scale(1)}}
+@media(max-width:768px){.sidebar{display:none}.chat-messages{padding:12px 3%}.chat-msg .bubble{max-width:95%}.input-area{padding:10px 3%}}
+.login-overlay{display:flex;position:fixed;inset:0;background:var(--bg);z-index:999;align-items:center;justify-content:center}
+.login-box{background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:32px;width:360px}
+.login-box h2{font-size:18px;margin-bottom:6px;text-align:center}
+.login-box .sub{font-size:12px;color:var(--text-secondary);text-align:center;margin-bottom:20px}
+.login-box input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px 14px;color:var(--text);font-size:14px;margin-bottom:12px}
+.login-box .btn{width:100%;padding:10px;font-size:14px;margin-top:4px}
+.login-box .error{color:var(--danger);font-size:12px;text-align:center;margin-top:8px}
 </style>
 </head>
 <body>
-<div class="header">
-  <h1>RAG 智能问答管理平台</h1>
-  <span class="status" id="sysStatus">检查中...</span>
-</div>
 
-<div class="container">
-  <div class="card">
-    <h2>文档管理</h2>
-    <div class="file-upload" id="uploadZone">
-      <input type="file" id="fileInput" accept=".pdf">
-      <div>点击上传或拖拽 PDF 文件到此处</div>
-      <div style="font-size:12px;color:#999;margin-top:8px">支持设备维修手册、制度文档等 PDF 格式</div>
-    </div>
-    <div class="progress" id="uploadProgress"><div class="progress-bar" id="progressBar"></div></div>
-    <div style="margin-top:12px">
-      <button class="btn btn-primary" onclick="loadDocuments()">刷新列表</button>
-    </div>
-    <div class="doc-list" id="docList"></div>
-  </div>
-
-  <div class="card">
-    <div class="tabs">
-      <div class="tab active" onclick="switchTab('query')">智能问答</div>
-      <div class="tab" onclick="switchTab('history')">会话历史</div>
-      <div class="tab" onclick="switchTab('settings')">系统设置</div>
-    </div>
-
-    <div class="tab-content active" id="tab-query">
-      <div class="form-group">
-        <label>提问</label>
-        <textarea id="question" placeholder="例如：设备故障代码E001怎么处理？"></textarea>
-      </div>
-      <div style="display:flex;gap:12px;margin-bottom:12px">
-        <div class="form-group" style="flex:1">
-          <label>会话 ID（留空自动生成）</label>
-          <input id="sessionId" placeholder="自动生成">
-        </div>
-        <div class="form-group" style="flex:1">
-          <label>返回数量 Top-K</label>
-          <input id="topK" type="number" value="5" min="1" max="20">
-        </div>
-      </div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" onclick="askQuestion()">提问</button>
-        <button class="btn btn-secondary" onclick="clearInput()">清空</button>
-      </div>
-      <div style="margin-top:16px">
-        <strong style="font-size:13px;color:#666">回答：</strong>
-        <div class="answer-box" id="answerBox">等待提问...</div>
-      </div>
-      <div style="margin-top:12px">
-        <strong style="font-size:13px;color:#666">参考来源：</strong>
-        <div id="sourcesBox"></div>
-      </div>
-    </div>
-
-    <div class="tab-content" id="tab-history">
-      <div class="form-group">
-        <label>会话 ID</label>
-        <div style="display:flex;gap:8px">
-          <input id="historySessionId" placeholder="输入会话 ID">
-          <button class="btn btn-primary btn-sm" onclick="loadHistory()">加载</button>
-          <button class="btn btn-danger btn-sm" onclick="clearHistory()">清除</button>
-        </div>
-      </div>
-      <div class="chat-history" id="chatHistory"></div>
-    </div>
-
-    <div class="tab-content" id="tab-settings">
-      <div class="form-group">
-        <label>OpenAI API Key</label>
-        <input id="apiKey" type="password" placeholder="sk-...">
-      </div>
-      <div class="form-group">
-        <label>API Base URL（兼容中转服务）</label>
-        <input id="baseUrl" placeholder="https://api.openai.com/v1">
-      </div>
-      <div style="display:flex;gap:12px">
-        <div class="form-group" style="flex:1">
-          <label>对话模型</label>
-          <input id="chatModel" placeholder="gpt-4o-mini">
-        </div>
-        <div class="form-group" style="flex:1">
-          <label>Embedding 模型</label>
-          <input id="embedModel" placeholder="text-embedding-3-small">
-        </div>
-      </div>
-      <div class="form-group">
-        <label>Temperature</label>
-        <input id="temperature" type="number" step="0.1" min="0" max="2" placeholder="0.3">
-      </div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
-        <button class="btn btn-secondary" onclick="clearCache()">清除缓存</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="card full-width">
-    <h2>系统概览</h2>
-    <div class="stats" id="statsBox">
-      <div class="stat-card"><div class="value">-</div><div class="label">文档数</div></div>
-      <div class="stat-card"><div class="value">-</div><div class="label">Chunk 总数</div></div>
-      <div class="stat-card"><div class="value">-</div><div class="label">总页数</div></div>
-      <div class="stat-card"><div class="value">-</div><div class="label">Redis</div></div>
-    </div>
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-box">
+    <h2>RAG 智能问答</h2>
+    <div class="sub">请登录以使用岗位角色功能</div>
+    <input id="loginUser" placeholder="用户名" value="admin">
+    <input id="loginPass" type="password" placeholder="密码" value="admin123">
+    <button class="btn btn-primary" onclick="doLogin()">登 录</button>
+    <div class="error" id="loginError"></div>
   </div>
 </div>
+
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <span class="logo"><span class="dot"></span> RAG Chat</span>
+    <button class="toggle-sidebar" onclick="document.getElementById('sidebar').classList.add('collapsed')" title="收起">◀</button>
+  </div>
+  <div class="sidebar-sessions" id="sessionList">
+    <div style="padding:20px;text-align:center;color:var(--text-secondary);font-size:13px">暂无会话</div>
+  </div>
+  <div class="sidebar-footer">
+    <span id="statusDot" style="width:6px;height:6px;border-radius:50%;background:var(--text-secondary);display:inline-block;flex-shrink:0"></span>
+    <span id="statusText" style="flex:1">检测中...</span>
+    <button onclick="toggleTheme()" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:14px;flex-shrink:0">🌓</button>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="topbar">
+    <button class="toggle-sidebar" onclick="document.getElementById('sidebar').classList.remove('collapsed')" title="展开">☰</button>
+    <span class="model-info">
+      <span>🤖</span>
+      <select id="modelSelect" onchange="switchModel()" style="background:var(--border);border:none;color:var(--text);padding:2px 6px;border-radius:10px;font-size:11px">
+        <option>加载中...</option>
+      </select>
+    </span>
+    <span class="model-info" style="margin-left:8px">
+      <span>👤</span>
+      <select id="roleSelect" onchange="switchRole()" style="background:var(--border);border:none;color:var(--text);padding:2px 6px;border-radius:10px;font-size:11px">
+        <option value="">加载中...</option>
+      </select>
+    </span>
+    <span class="spacer"></span>
+    <div class="export-menu">
+      <button class="btn-sm" id="exportBtn" style="display:none">📥 导出 ▾</button>
+      <div class="export-dropdown">
+        <button onclick="exportChat('json')">JSON 格式</button>
+        <button onclick="exportChat('markdown')">Markdown 格式</button>
+        <button onclick="exportChat('txt')">纯文本格式</button>
+        <button onclick="exportChat('docx')">Word 文档</button>
+        <button onclick="exportChat('pdf')">PDF 文档</button>
+      </div>
+    </div>
+    <button class="btn-sm" onclick="newSession()">＋ 新会话</button>
+    <button class="btn-sm" onclick="clearCurrentContext()">清除上下文</button>
+  </div>
+
+  <div class="chat-area">
+    <div class="chat-messages" id="chatMessages">
+      <div class="welcome">
+        <div class="icon">🤖</div>
+        <h2>RAG 智能问答助手</h2>
+        <p>基于企业设备维修手册的智能问答系统。上传文档后即可提问，支持表格、流程图等复杂内容。</p>
+        <div class="tips" id="quickTips">
+          <div class="tip" onclick="quickAsk('设备故障代码E001怎么处理？')">故障代码E001怎么处理？</div>
+          <div class="tip" onclick="quickAsk('电机过热的原因有哪些？')">电机过热的原因有哪些？</div>
+          <div class="tip" onclick="quickAsk('设备保养周期是多久？')">设备保养周期是多久？</div>
+          <div class="tip" onclick="quickAsk('安全操作规程有哪些？')">安全操作规程有哪些？</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <div class="input-row">
+        <textarea id="questionInput" rows="1" placeholder="输入问题，Enter 发送，Shift+Enter 换行..." onkeydown="handleKeyDown(event)" oninput="autoResize(this)"></textarea>
+        <button class="send-btn" onclick="askQuestion()" id="sendBtn">发送</button>
+      </div>
+      <div class="input-hint">
+        <span><kbd>Enter</kbd> 发送</span>
+        <span><kbd>Shift+Enter</kbd> 换行</span>
+        <span>Top-K: <select id="topK" onchange="updateTopK()"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></span>
+        <span><label style="cursor:pointer"><input type="checkbox" id="streamMode" checked> 流式</label></span>
+        <span style="flex:1"></span>
+        <span id="tokenBadge"></span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="toast-container" id="toastContainer"></div>
 
 <script>
-const API = '';
+const API='';
+let authToken=localStorage.getItem('rag-token')||'';
+async function doLogin(){
+  const u=document.getElementById('loginUser').value.trim();
+  const p=document.getElementById('loginPass').value.trim();
+  try{
+    const r=await fetch(API+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    if(!r.ok)throw new Error((await r.json()).detail||'登录失败');
+    const d=await r.json();authToken=d.access_token;
+    localStorage.setItem('rag-token',authToken);
+    document.getElementById('loginOverlay').style.display='none';init();
+  }catch(e){document.getElementById('loginError').textContent=e.message}
+}
+let currentSession=null;
+let sessions=[];
+let currentModel='';
+let availableModels=[];
+let activeRequest=null;
+let lastQuestion='';
 
-function showToast(msg, type='success'){
-  const t=document.createElement('div');
-  t.className='toast '+type;
-  t.textContent=msg;
-  document.body.appendChild(t);
-  setTimeout(()=>t.remove(),3000);
+if(window.marked)marked.setOptions({breaks:true,gfm:true});
+function renderMarkdown(text){return window.marked?marked.parse(text):'<pre style="white-space:pre-wrap">'+escapeHtml(text)+'</pre>'}
+function highlightCode(root=document){if(!window.hljs)return;root.querySelectorAll('pre code:not([data-highlighted])').forEach(b=>hljs.highlightElement(b))}
+
+(function loadTheme(){
+  const t=localStorage.getItem('rag-theme')||'dark';
+  document.documentElement.setAttribute('data-theme',t);
+  const hl=document.querySelector('link[href*="highlight"]');
+  hl.href=t==='dark'?'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css':'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css';
+})();
+
+function toggleTheme(){
+  const cur=document.documentElement.getAttribute('data-theme');
+  const next=cur==='dark'?'light':'dark';
+  document.documentElement.setAttribute('data-theme',next);
+  localStorage.setItem('rag-theme',next);
+  const hl=document.querySelector('link[href*="highlight"]');
+  hl.href=next==='dark'?'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css':'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css';
 }
 
-async function checkStatus(){
+function showToast(msg,type='success'){
+  const c=document.getElementById('toastContainer');
+  const t=document.createElement('div');t.className='toast '+type;t.textContent=msg;
+  c.appendChild(t);setTimeout(()=>{t.style.opacity='0';t.style.transition='opacity .3s';setTimeout(()=>t.remove(),300)},3000);
+}
+
+async function api(url,opts={}){
+  opts.headers=opts.headers||{};
+  if(authToken)opts.headers['Authorization']='Bearer '+authToken;
+  const r=await fetch(API+url,opts);
+  if(r.status===401){authToken='';localStorage.removeItem('rag-token');document.getElementById('loginOverlay').style.display='flex';throw new Error('请重新登录')}
+  if(!r.ok){const e=await r.json().catch(()=>({detail:r.statusText}));throw new Error(e.detail||`HTTP ${r.status}`)}
+  return r;
+}
+
+async function init(){
+  if(!authToken){document.getElementById('loginOverlay').style.display='flex';return}
   try{
-    const r=await fetch(API+'/admin/status');
-    const d=await r.json();
-    document.getElementById('sysStatus').textContent=d.openai_configured?'OpenAI 已配置':'未配置 API Key';
-    document.getElementById('sysStatus').className='status '+(d.openai_configured?'badge-success':'badge-warning');
-    document.getElementById('sysStatus').style.background=d.openai_configured?'#00b894':'#fdcb6e';
-    document.getElementById('sysStatus').style.color=d.openai_configured?'#fff':'#333';
-    document.getElementById('apiKey').value=d.openai_configured?'***已配置***':'';
-    document.getElementById('chatModel').value=d.openai_model||'';
-    document.getElementById('embedModel').value=d.embedding_model||'';
-    document.getElementById('temperature').value=d.temperature||0.3;
+    const r=await api('/api/models/active');const d=await r.json();
+    currentModel=d.id||'';
+    document.getElementById('statusDot').style.background='var(--success)';
+    document.getElementById('statusText').textContent='服务在线';
+    await loadModels();
+    await loadRoles();
+  }catch(e){
+    document.getElementById('statusText').textContent='离线';
+    document.getElementById('statusDot').style.background='var(--danger)';
+  }
+  loadSessions();
+  try{
+    const r=await api('/admin/status');const d=await r.json();
+    document.getElementById('quickTips').style.display=d.document_count>0?'flex':'none';
   }catch(e){}
 }
 
-function switchTab(tab){
-  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
-  document.querySelector(`.tab:nth-child(${tab==='query'?1:tab==='history'?2:3})`).classList.add('active');
-  document.getElementById('tab-'+tab).classList.add('active');
+async function loadModels(){
+  try{
+    const r=await api('/api/models');availableModels=await r.json();
+    const sel=document.getElementById('modelSelect');
+    sel.innerHTML=availableModels.map(m=>`<option value="${m.id}"${m.is_active?' selected':''}>${m.name} (${m.model})</option>`).join('');
+    const active=availableModels.find(m=>m.is_active);
+    if(active){currentModel=active.id;document.getElementById('modelName')&&(document.getElementById('modelName').textContent=active.name)}
+  }catch(e){}
 }
 
-async function loadDocuments(){
-  const r=await fetch(API+'/document/list');
-  const docs=await r.json();
-  const list=document.getElementById('docList');
-  if(!docs.length){list.innerHTML='<div style="text-align:center;color:#999;padding:20px">暂无文档</div>';return}
-  list.innerHTML=docs.map(d=>`
-    <div class="doc-item">
-      <div class="doc-info">
-        <div class="name">${d.name}</div>
-        <div class="meta">${d.total_pages}页 | ${d.chunk_count} chunks | ${d.status}</div>
-      </div>
-      <button class="btn btn-danger btn-sm" onclick="deleteDoc('${d.id}')">删除</button>
+async function switchModel(){
+  const id=document.getElementById('modelSelect').value;
+  try{
+    await api('/api/models/activate',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    currentModel=id;showToast('模型已切换');
+  }catch(e){showToast('切换失败: '+e.message,'error')}
+}
+let currentRole='';
+
+async function loadRoles(){
+  try{
+    const r=await api('/admin/roles');const d=await r.json();
+    const sel=document.getElementById('roleSelect');
+    sel.innerHTML='<option value="">🔄 默认角色</option>'+d.roles.map(r=>`<option value="${r.role_key}">${r.name}</option>`).join('');
+    currentRole=localStorage.getItem('rag-role')||'';
+    if(currentRole)sel.value=currentRole;
+  }catch(e){}
+}
+
+function switchRole(){
+  currentRole=document.getElementById('roleSelect').value;
+  localStorage.setItem('rag-role',currentRole);
+  showToast(currentRole?'已切换角色':'使用默认角色');
+}
+function loadSessions(){
+  const saved=localStorage.getItem('rag-sessions');
+  if(saved)try{sessions=JSON.parse(saved)}catch(e){sessions=[]}
+  renderSessions();
+}
+
+function saveSessions(){localStorage.setItem('rag-sessions',JSON.stringify(sessions))}
+
+function renderSessions(){
+  const el=document.getElementById('sessionList');
+  if(!sessions.length){el.innerHTML='<div style="padding:20px;text-align:center;color:var(--text-secondary);font-size:13px">暂无会话</div>';return}
+  el.innerHTML=sessions.map(s=>`
+    <div class="session-item${s.id===currentSession?' active':''}" onclick="switchSession('${s.id}')">
+      <span class="sid">${s.title||s.id.substring(0,10)}</span>
+      <span class="del" onclick="event.stopPropagation();deleteSession('${s.id}')">✕</span>
     </div>`).join('');
 }
 
-async function deleteDoc(id){
-  if(!confirm('确定删除该文档？'))return;
-  await fetch(API+'/document/'+id,{method:'DELETE'});
-  showToast('文档已删除');
-  loadDocuments();loadStats();
+function newSession(){
+  currentSession='sess_'+Date.now().toString(36);
+  sessions.unshift({id:currentSession,title:'新会话',created:new Date().toISOString()});
+  saveSessions();renderSessions();
+  document.getElementById('chatMessages').innerHTML='';
+  document.getElementById('exportBtn').style.display='none';
+  document.getElementById('questionInput').focus();
 }
 
-async function uploadFile(){
-  const file=document.getElementById('fileInput').files[0];
-  if(!file)return;
-  const bar=document.getElementById('progressBar');
-  bar.style.width='30%';
-  const form=new FormData();
-  form.append('file',file);
-  const r=await fetch(API+'/document/upload',{method:'POST',body:form});
-  bar.style.width='100%';
-  const d=await r.json();
-  showToast(`上传成功：${d.document_name} (${d.total_pages}页, ${d.chunk_count} chunks)`);
-  setTimeout(()=>bar.style.width='0',1000);
-  loadDocuments();loadStats();
+function switchSession(id){
+  currentSession=id;
+  renderSessions();
+  document.getElementById('exportBtn').style.display='inline-flex';
+  loadHistory(id);
 }
+
+async function deleteSession(id){
+  try{await api('/rag/history/'+encodeURIComponent(id),{method:'DELETE'})}catch(e){showToast('服务端会话清理失败: '+e.message,'warning')}
+  const idx=sessions.findIndex(s=>s.id===id);
+  if(idx>=0)sessions.splice(idx,1);
+  if(currentSession===id){currentSession=sessions.length?sessions[0].id:null}
+  saveSessions();renderSessions();
+  if(!currentSession){document.getElementById('chatMessages').innerHTML='';document.getElementById('exportBtn').style.display='none'}
+}
+
+async function loadHistory(sid){
+  const msgs=document.getElementById('chatMessages');
+  msgs.innerHTML='<div class="loading-dots"><span></span><span></span><span></span></div>';
+  try{
+    const r=await api('/rag/history/'+sid);const d=await r.json();
+    if(!d.history.length){msgs.innerHTML='';return}
+    msgs.innerHTML='';
+    d.history.forEach(turn=>{
+      const msg=createMsg(turn.role,turn.content,turn.id);
+      msgs.appendChild(msg);
+      if(turn.role==='assistant')addMessageActions(msg,turn.content,'',turn.id);
+      else addUserMessageActions(msg,turn.id,turn.content);
+    });
+    msgs.scrollTop=msgs.scrollHeight;
+  }catch(e){msgs.innerHTML=''}
+}
+
+function quickAsk(q){document.getElementById('questionInput').value=q;askQuestion()}
 
 async function askQuestion(){
-  const q=document.getElementById('question').value.trim();
-  if(!q){showToast('请输入问题','error');return}
-  const sid=document.getElementById('sessionId').value.trim()||null;
+  const q=document.getElementById('questionInput').value.trim();
+  if(!q)return;
+  if(!currentSession)newSession();
+  lastQuestion=q;
+
   const topK=parseInt(document.getElementById('topK').value)||5;
-  document.getElementById('answerBox').textContent='思考中...';
-  document.getElementById('sourcesBox').innerHTML='';
-  const r=await fetch(API+'/rag/query',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question:q,session_id:sid,top_k:topK})
-  });
-  const d=await r.json();
-  document.getElementById('answerBox').textContent=d.answer;
-  document.getElementById('sessionId').value=d.session_id;
-  document.getElementById('sourcesBox').innerHTML=d.sources.map(s=>
-    `<div class="source-item"><span class="score">${s.score}</span> | ${s.document_name} P${s.page_number} ${s.heading||''}<br><span style="color:#999">${s.snippet}</span></div>`
-  ).join('');
+  const stream=document.getElementById('streamMode').checked;
+  const sendBtn=document.getElementById('sendBtn');
+  sendBtn.disabled=true;sendBtn.textContent='...';
+  activeRequest=new AbortController();
+
+  const msgs=document.getElementById('chatMessages');
+  const welcome=msgs.querySelector('.welcome');if(welcome)welcome.remove();
+
+  msgs.appendChild(createMsg('user',q));
+  const aiMsg=createMsg('assistant','');
+  msgs.appendChild(aiMsg);
+  const bubble=aiMsg.querySelector('.bubble');
+  bubble.innerHTML='<div class="loading-dots"><span></span><span></span><span></span></div>';
+  msgs.scrollTop=msgs.scrollHeight;
+
+  if(stream){
+    let answer='',streamError='',messageId='';
+    try{
+      sendBtn.disabled=false;sendBtn.textContent='停止';sendBtn.onclick=stopGeneration;
+      const r=await api('/rag/query/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:activeRequest.signal,body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel||undefined,role:currentRole||undefined})});
+      const reader=r.body.getReader();const decoder=new TextDecoder();let buffer='';
+      while(true){const{value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split('\n');buffer=lines.pop()||'';
+        for(const line of lines){if(!line.startsWith('data: '))continue;
+          try{const data=JSON.parse(line.slice(6));
+            if(data.type==='meta'){showSources(data.sources,msgs);updateSessionTitle(q);if(data.retrieval?.strategy==='no_context')showToast('知识库未召回资料，本次将基于通用知识回答','warning')}
+            else if(data.type==='token'){answer+=data.content;bubble.innerHTML=renderMarkdown(answer);highlightCode(bubble)}
+            else if(data.type==='done'){messageId=data.message_id||'';document.getElementById('tokenBadge').textContent=`Token: ~${data.token_usage?.answer_tokens||0}`}
+            else if(data.type==='error'){streamError=data.content||'生成失败';showToast(streamError,'error')}
+          }catch(e){}
+        }
+        msgs.scrollTop=msgs.scrollHeight;
+      }
+      if(streamError)throw new Error(streamError);
+      if(!answer)throw new Error('服务未返回内容，请检查模型配置和服务日志');
+      addMessageActions(aiMsg,answer,q,messageId);
+      document.getElementById('exportBtn').style.display='inline-flex';
+    }catch(e){if(e.name==='AbortError'){if(!answer)bubble.textContent='已停止生成';else addMessageActions(aiMsg,answer,q)}else{bubble.innerHTML='<span style="color:var(--danger)">请求失败: '+escapeHtml(e.message)+'</span>';addRetryAction(aiMsg,q)}}
+  }else{
+    try{
+      const r=await api('/rag/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel,role:currentRole||undefined})});
+      const d=await r.json();
+      bubble.innerHTML=renderMarkdown(d.answer);highlightCode(bubble);
+      addMessageActions(aiMsg,d.answer,q,d.message_id);
+      document.getElementById('tokenBadge').textContent=`Token: ~${d.token_usage?.answer_tokens||0}`;
+      showSources(d.sources,msgs);updateSessionTitle(q);
+      document.getElementById('exportBtn').style.display='inline-flex';
+    }catch(e){bubble.innerHTML='<span style="color:var(--danger)">请求失败: '+escapeHtml(e.message)+'</span>';addRetryAction(aiMsg,q)}
+  }
+
+  document.getElementById('questionInput').value='';
+  sendBtn.disabled=false;sendBtn.textContent='发送';
+  sendBtn.onclick=askQuestion;activeRequest=null;
+  msgs.scrollTop=msgs.scrollHeight;
 }
 
-async function loadHistory(){
-  const sid=document.getElementById('historySessionId').value.trim();
-  if(!sid){showToast('请输入会话 ID','error');return}
-  const r=await fetch(API+'/rag/history/'+sid);
-  const d=await r.json();
-  const box=document.getElementById('chatHistory');
-  box.innerHTML=d.history.map(h=>
-    `<div class="chat-item ${h.role}"><div class="role">${h.role==='user'?'用户':'助手'}</div>${h.content}</div>`
-  ).join('');
+function showSources(sources,msgs){
+  if(!sources||!sources.length)return;
+  const bar=document.createElement('div');bar.className='sources-bar';
+  bar.innerHTML='<span class="src-label">📚 参考文献:</span>'+sources.map(s=>`<span class="src-item">📄 ${s.document_name} P${s.page_number} <span class="src-score">${s.score}</span></span>`).join('');
+  msgs.appendChild(bar);
 }
 
-async function clearHistory(){
-  const sid=document.getElementById('historySessionId').value.trim();
-  if(!sid){showToast('请输入会话 ID','error');return}
-  if(!confirm('确定清除该会话历史？'))return;
-  await fetch(API+'/rag/history/'+sid,{method:'DELETE'});
-  showToast('历史已清除');
-  document.getElementById('chatHistory').innerHTML='';
+function createMsg(role,content,messageId=''){
+  const div=document.createElement('div');div.className='chat-msg '+role;
+  if(messageId)div.dataset.messageId=messageId;
+  div.innerHTML=`<div class="avatar">${role==='user'?'👤':'🤖'}</div><div class="msg-body"><div class="bubble">${role==='assistant'&&content?renderMarkdown(content):(role==='user'?escapeHtml(content):'')}</div></div>`;
+  if(role==='assistant'&&content)highlightCode(div);
+  return div;
 }
 
-async function saveConfig(){
-  const body={};
-  const ak=document.getElementById('apiKey').value.trim();
-  if(ak&&ak!=='***已配置***')body.openai_api_key=ak;
-  const bu=document.getElementById('baseUrl').value.trim();
-  if(bu)body.openai_base_url=bu;
-  const cm=document.getElementById('chatModel').value.trim();
-  if(cm)body.openai_model=cm;
-  const em=document.getElementById('embedModel').value.trim();
-  if(em)body.embedding_model=em;
-  const t=parseFloat(document.getElementById('temperature').value);
-  if(!isNaN(t))body.temperature=t;
-  await fetch(API+'/admin/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  showToast('配置已保存（重启服务后生效）');
+function updateSessionTitle(question){
+  const idx=sessions.findIndex(s=>s.id===currentSession);
+  if(idx>=0&&(!sessions[idx].title||sessions[idx].title===currentSession.substring(0,10))){
+    sessions[idx].title=question.substring(0,30);saveSessions();renderSessions();
+  }
 }
 
-async function clearCache(){
-  if(!confirm('确定清除所有缓存？'))return;
-  await fetch(API+'/admin/cache/clear',{method:'POST'});
-  showToast('缓存已清除');
+function handleKeyDown(e){
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askQuestion()}
+}
+async function clearCurrentContext(){if(!currentSession)return;if(!confirm('清除当前会话上下文？此操作不可撤销。'))return;await api('/rag/history/'+encodeURIComponent(currentSession),{method:'DELETE'});document.getElementById('chatMessages').innerHTML='';showToast('当前上下文已清除')}
+function stopGeneration(){if(activeRequest)activeRequest.abort()}
+function escapeHtml(text){const d=document.createElement('div');d.textContent=text||'';return d.innerHTML}
+function retryQuestion(q){document.getElementById('questionInput').value=q;askQuestion()}
+function addRetryAction(msg,q){const actions=document.createElement('div');actions.className='msg-actions';actions.innerHTML='<button>↻ 重试</button>';actions.firstChild.onclick=()=>retryQuestion(q);msg.querySelector('.msg-body').appendChild(actions)}
+function addMessageActions(msg,answer,q,messageId=''){
+  if(messageId)msg.dataset.messageId=messageId;
+  const actions=document.createElement('div');actions.className='msg-actions';
+  const copy=document.createElement('button');copy.textContent='⧉ 复制';copy.onclick=async()=>{await navigator.clipboard.writeText(answer);showToast('回答已复制')};
+  const retry=document.createElement('button');retry.textContent='↻ 重试';retry.onclick=()=>messageId?regenerateMessage(messageId,msg):retryQuestion(q);
+  actions.append(copy,retry);
+  if(messageId){const up=document.createElement('button');up.textContent='👍';up.onclick=()=>sendFeedback(messageId,'up');const down=document.createElement('button');down.textContent='👎';down.onclick=()=>sendFeedback(messageId,'down');actions.append(up,down)}
+  msg.querySelector('.msg-body').appendChild(actions)
+}
+async function sendFeedback(messageId,rating){
+  let comment='',expected_answer='',reasons=[];if(rating==='down'){comment=prompt('请说明错误原因（可选）','')||'';expected_answer=prompt('正确答案应是什么（可选，可供训练样本审核）','')||'';reasons=['incorrect']}
+  await api('/messages/'+messageId+'/feedback',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rating,reasons,comment,expected_answer})});showToast('感谢反馈');
+}
+async function regenerateMessage(messageId,msg){
+  try{const r=await api(`/conversations/${currentSession}/messages/${messageId}/regenerate`,{method:'POST'});const d=await r.json();const bubble=msg.querySelector('.bubble');bubble.innerHTML=renderMarkdown(d.answer);highlightCode(bubble);const old=msg.querySelector('.msg-actions');if(old)old.remove();addMessageActions(msg,d.answer,'',d.message_id);showToast('已重新生成')}
+  catch(e){showToast('重新生成失败: '+e.message,'error')}
+}
+function addUserMessageActions(msg,messageId,content){const actions=document.createElement('div');actions.className='msg-actions';const edit=document.createElement('button');edit.textContent='✎ 修改并重生成';edit.onclick=()=>editHistoryMessage(messageId,content);actions.append(edit);msg.querySelector('.msg-body').appendChild(actions)}
+async function editHistoryMessage(messageId,content){const next=prompt('修改消息',content);if(!next||next===content)return;try{await api(`/conversations/${currentSession}/messages/${messageId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:next})});await loadHistory(currentSession);showToast('已从修改处重新生成')}catch(e){showToast('修改失败: '+e.message,'error')}}
+function autoResize(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px'}
+function updateTopK(){}
+
+async function exportChat(format){
+  if(!currentSession){showToast('请先进行问答','warning');return}
+  try{
+    const r=await api(`/rag/export/${currentSession}?format=${format}`);
+    const blob=await r.blob();
+    const ext={json:'json',markdown:'md',txt:'txt',docx:'docx',pdf:'pdf'}[format]||format;
+    const url=URL.createObjectURL(blob);const a=document.createElement('a');
+    a.href=url;a.download=`rag-session-${currentSession.substring(0,8)}.${ext}`;
+    a.click();URL.revokeObjectURL(url);showToast(`已导出为 ${format.toUpperCase()} 格式`);
+  }catch(e){showToast('导出失败: '+e.message,'error')}
 }
 
-async function loadStats(){
-  const r=await fetch(API+'/admin/stats');
-  const d=await r.json();
-  const stats=document.getElementById('statsBox').children;
-  stats[0].querySelector('.value').textContent=d.document_count;
-  stats[1].querySelector('.value').textContent=d.total_chunks;
-  stats[2].querySelector('.value').textContent=d.total_pages;
-  stats[3].querySelector('.value').textContent=d.redis_connected?'正常':'离线';
-  stats[3].querySelector('.value').style.color=d.redis_connected?'#00b894':'#e74c3c';
-}
-
-function clearInput(){
-  document.getElementById('question').value='';
-  document.getElementById('answerBox').textContent='等待提问...';
-  document.getElementById('sourcesBox').innerHTML='';
-}
-
-document.getElementById('uploadZone').addEventListener('click',()=>document.getElementById('fileInput').click());
-document.getElementById('uploadZone').addEventListener('dragover',e=>{e.preventDefault();e.target.style.borderColor='#6c5ce7'});
-document.getElementById('uploadZone').addEventListener('dragleave',e=>{e.target.style.borderColor='#ddd'});
-document.getElementById('uploadZone').addEventListener('drop',e=>{
-  e.preventDefault();
-  e.target.style.borderColor='#ddd';
-  document.getElementById('fileInput').files=e.dataTransfer.files;
-  uploadFile();
-});
-document.getElementById('fileInput').addEventListener('change',uploadFile);
-document.getElementById('question').addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')askQuestion()});
-
-checkStatus();loadDocuments();loadStats();
+init();setInterval(init,30000);
 </script>
 </body>
 </html>

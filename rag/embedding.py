@@ -9,6 +9,11 @@ client = OpenAI(
 )
 
 
+def reload_embedding_client() -> None:
+    global client
+    client = OpenAI(api_key=config.OPENAI_API_KEY, base_url=config.OPENAI_BASE_URL)
+
+
 def get_embedding(text: str) -> list[float]:
     cached = get_cached_embedding(text)
     if cached:

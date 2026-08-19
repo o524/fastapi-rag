@@ -1,25 +1,30 @@
-import hashlib
+import logging
 import config
-from storage.pgvector_store import SessionLocal
+from storage.pgvector_store import get_session
 from storage.models import Conversation
+
+logger = logging.getLogger(__name__)
 
 
 class ContextManager:
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, user_id: str = ""):
         self.session_id = session_id
+        self.user_id = user_id
 
-    def add_turn(self, role: str, content: str):
-        session = SessionLocal()
+    def add_turn(self, role: str, content: str) -> str:
+        session = get_session()
         try:
             turn_index = self._get_next_turn(session)
             conv = Conversation(
                 session_id=self.session_id,
+                user_id=self.user_id,
                 role=role,
                 content=content,
                 turn_index=turn_index,
             )
             session.add(conv)
             session.commit()
+            return conv.id
         except Exception:
             session.rollback()
             raise
@@ -29,26 +34,32 @@ class ContextManager:
     def get_history(self, max_turns: int | None = None) -> list[dict]:
         if max_turns is None:
             max_turns = config.MAX_HISTORY_TURNS
-        session = SessionLocal()
+        session = get_session()
         try:
+            query = session.query(Conversation).filter(
+                Conversation.session_id == self.session_id,
+                Conversation.deleted_at.is_(None),
+            )
+            if self.user_id:
+                query = query.filter(Conversation.user_id == self.user_id)
             records = (
-                session.query(Conversation)
-                .filter(Conversation.session_id == self.session_id)
+                query
                 .order_by(Conversation.turn_index.desc())
                 .limit(max_turns * 2)
                 .all()
             )
             records.reverse()
-            return [{"role": r.role, "content": r.content} for r in records]
+            return [{"id": r.id, "role": r.role, "content": r.content, "turn_index": r.turn_index} for r in records]
         finally:
             session.close()
 
     def clear_history(self):
-        session = SessionLocal()
+        session = get_session()
         try:
-            session.query(Conversation).filter(
-                Conversation.session_id == self.session_id
-            ).delete()
+            query = session.query(Conversation).filter(Conversation.session_id == self.session_id)
+            if self.user_id:
+                query = query.filter(Conversation.user_id == self.user_id)
+            query.delete()
             session.commit()
         except Exception:
             session.rollback()
@@ -57,9 +68,11 @@ class ContextManager:
             session.close()
 
     def _get_next_turn(self, session) -> int:
+        query = session.query(Conversation.turn_index).filter(Conversation.session_id == self.session_id)
+        if self.user_id:
+            query = query.filter(Conversation.user_id == self.user_id)
         last = (
-            session.query(Conversation.turn_index)
-            .filter(Conversation.session_id == self.session_id)
+            query
             .order_by(Conversation.turn_index.desc())
             .first()
         )

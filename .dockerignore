@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# 虚拟环境
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# 上传文件
+uploads/*
+!uploads/.gitkeep
+
+# 日志
+logs/*
+!logs/.gitkeep
+
+# Git
+.git/
+.gitignore
+
+# Docker
+Dockerfile*
+docker-compose*.yaml
+.dockerignore
+
+# 测试
+tests/
+.pytest_cache/
+.coverage
+
+# 临时文件
+*.tmp
+*.log
+*.bak

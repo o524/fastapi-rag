@@ -1,8 +1,13 @@
+import os
 import hashlib
 import uuid
+import json
+import logging
+from typing import Generator
+
 from document_parser.pipeline import DocumentParserPipeline
 from rag.embedding import get_embeddings_batch, get_embedding
-from rag.retriever import hybrid_retrieve
+from rag.retriever import hybrid_retrieve, hybrid_retrieve_with_diagnostics
 from rag.generator import generate_answer, generate_with_stream
 from rag.context import ContextManager
 from storage.pgvector_store import (
@@ -10,21 +15,38 @@ from storage.pgvector_store import (
     save_document,
     delete_document_chunks,
     list_documents,
+    search_chunks,
+    search_chunks_with_filter,
 )
 from storage.redis_cache import cache_query_result, get_cached_query_result
 from storage.models import Document
 import config
 
+logger = logging.getLogger(__name__)
+
 
 class RAGPipeline:
+    """
+    RAG 核心流水线 — 支持动态岗位角色过滤
+
+    避坑指南：
+    1. metadata_filter 在检索阶段生效，减少无关文档干扰
+    2. prompt_suffix 在生成阶段动态拼接，注入岗位专业话术
+    3. 两个机制独立工作，互不干扰
+    """
+
     def __init__(self):
         self.parser = DocumentParserPipeline(
             chunk_size=config.CHUNK_SIZE,
             chunk_overlap=config.CHUNK_OVERLAP,
         )
 
-    def ingest_document(self, pdf_path: str, document_name: str) -> dict:
-        document_id = uuid.uuid4().hex
+    def ingest_document(
+        self, pdf_path: str, document_name: str, document_id: str | None = None
+    ) -> dict:
+        if document_id is None:
+            document_id = uuid.uuid4().hex
+
         doc = self.parser.process(pdf_path)
         chunks = self.parser.to_chunks(doc)
 
@@ -61,23 +83,48 @@ class RAGPipeline:
         session_id: str | None = None,
         document_ids: list[str] | None = None,
         top_k: int | None = None,
+        metadata_filter: dict | None = None,
+        prompt_suffix: str = "",
+        model_id: str | None = None,
+        user_id: str = "",
     ) -> dict:
+        """
+        核心问答接口 — 支持岗位角色动态过滤
+
+        Args:
+            metadata_filter: 岗位角色的元数据过滤条件，如 {"chip_platform": "ESP32"}
+            prompt_suffix: 岗位角色的 Prompt 后缀，如 "你正在协助一位 ESP32 嵌入式开发工程师..."
+        """
+        from storage.runtime_config import refresh_runtime_config
+        refresh_runtime_config()
         if session_id is None:
             session_id = hashlib.md5(question.encode()).hexdigest()[:16]
 
-        cached = get_cached_query_result(question)
-        if cached and not document_ids:
-            return cached
+        context_mgr = ContextManager(session_id, user_id)
 
-        context_mgr = ContextManager(session_id)
-        retrieved = hybrid_retrieve(question, top_k=top_k, document_ids=document_ids)
+        # ★ 核心：使用 metadata_filter 进行岗位过滤检索
+        retrieved, retrieval_diagnostics = hybrid_retrieve_with_diagnostics(
+            question,
+            top_k=top_k,
+            document_ids=document_ids,
+            metadata_filter=metadata_filter,
+        )
+
         context_text = ContextManager.assemble_context(retrieved)
         history = context_mgr.get_history()
 
-        answer = generate_answer(question, context_text, history)
+        # ★ 核心：动态拼接岗位 Prompt 后缀
+        system_prompt = config.SYSTEM_PROMPT_BASE
+        if prompt_suffix:
+            system_prompt = system_prompt + "\n\n" + prompt_suffix
+
+        token_count = len(context_text) // 2
+        answer = generate_answer(
+            question, context_text, history, system_prompt=system_prompt, model_id=model_id
+        )
 
         context_mgr.add_turn("user", question)
-        context_mgr.add_turn("assistant", answer)
+        message_id = context_mgr.add_turn("assistant", answer)
 
         sources = [
             {
@@ -95,10 +142,13 @@ class RAGPipeline:
             "answer": answer,
             "sources": sources,
             "session_id": session_id,
+            "message_id": message_id,
+            "token_usage": {
+                "context_tokens": token_count,
+                "answer_tokens": len(answer) // 2,
+            },
+            "retrieval": retrieval_diagnostics,
         }
-
-        if not document_ids:
-            cache_query_result(question, result)
 
         return result
 
@@ -108,35 +158,87 @@ class RAGPipeline:
         session_id: str | None = None,
         document_ids: list[str] | None = None,
         top_k: int | None = None,
-    ):
+        metadata_filter: dict | None = None,
+        prompt_suffix: str = "",
+        model_id: str | None = None,
+        user_id: str = "",
+    ) -> Generator[str, None, None]:
+        from storage.runtime_config import refresh_runtime_config
+        refresh_runtime_config()
         if session_id is None:
             session_id = hashlib.md5(question.encode()).hexdigest()[:16]
 
-        context_mgr = ContextManager(session_id)
-        retrieved = hybrid_retrieve(question, top_k=top_k, document_ids=document_ids)
+        context_mgr = ContextManager(session_id, user_id)
+
+        # ★ 岗位角色过滤检索
+        retrieved, retrieval_diagnostics = hybrid_retrieve_with_diagnostics(
+            question,
+            top_k=top_k,
+            document_ids=document_ids,
+            metadata_filter=metadata_filter,
+        )
+
         context_text = ContextManager.assemble_context(retrieved)
         history = context_mgr.get_history()
 
         context_mgr.add_turn("user", question)
 
+        # ★ 动态拼接岗位 Prompt
+        system_prompt = config.SYSTEM_PROMPT_BASE
+        if prompt_suffix:
+            system_prompt = system_prompt + "\n\n" + prompt_suffix
+
+        sources = json.dumps(
+            [
+                {
+                    "document_name": r["document_name"],
+                    "page_number": r["page_number"],
+                    "heading": r.get("heading", ""),
+                    "score": r["score"],
+                    "snippet": r["content"][:200],
+                }
+                for r in retrieved
+            ],
+            ensure_ascii=False,
+        )
+
+        yield f"data: {json.dumps({'type': 'meta', 'session_id': session_id, 'sources': json.loads(sources), 'retrieval': retrieval_diagnostics}, ensure_ascii=False)}\n\n"
+
         full_answer = ""
-        for token in generate_with_stream(question, context_text, history):
+        for token in generate_with_stream(
+            question, context_text, history, system_prompt=system_prompt, model_id=model_id
+        ):
             full_answer += token
-            yield token
+            yield f"data: {json.dumps({'type': 'token', 'content': token}, ensure_ascii=False)}\n\n"
 
-        context_mgr.add_turn("assistant", full_answer)
+        message_id = context_mgr.add_turn("assistant", full_answer)
+        yield f"data: {json.dumps({'type': 'done', 'message_id': message_id, 'token_usage': {'answer_tokens': len(full_answer) // 2}}, ensure_ascii=False)}\n\n"
 
-    def get_history(self, session_id: str) -> list[dict]:
-        return ContextManager(session_id).get_history()
+    def get_history(self, session_id: str, user_id: str = "") -> list[dict]:
+        return ContextManager(session_id, user_id).get_history()
 
-    def clear_history(self, session_id: str):
-        ContextManager(session_id).clear_history()
+    def clear_history(self, session_id: str, user_id: str = ""):
+        ContextManager(session_id, user_id).clear_history()
+
+    def export_history(self, session_id: str, user_id: str = "") -> dict:
+        history = ContextManager(session_id, user_id).get_history()
+        return {
+            "session_id": session_id,
+            "turns": len(history) // 2,
+            "history": history,
+            "exported_at": __import__("datetime").datetime.now().isoformat(),
+        }
 
     def list_documents(self) -> list[dict]:
         return list_documents()
 
     def delete_document(self, document_id: str):
         delete_document_chunks(document_id)
+
+    def search_documents(
+        self, query: str, top_k: int = 10, metadata_filter: dict | None = None
+    ) -> list[dict]:
+        return search_chunks_with_filter(query, top_k=top_k, metadata_filter=metadata_filter)
 
     @staticmethod
     def _detect_heading(chunk: dict, all_chunks: list[dict], idx: int) -> str:

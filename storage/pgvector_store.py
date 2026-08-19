@@ -1,23 +1,98 @@
 import hashlib
+import logging
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, Session
 from storage.models import Base, DocumentChunk, Document
 import config
 
+logger = logging.getLogger(__name__)
 
-engine = create_engine(config.DATABASE_URL, pool_size=10, max_overflow=20)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+# 懒加载：不在模块级别创建引擎，防止数据库不可用时服务无法启动
+_engine = None
+_SessionLocal = None
+
+
+def _get_engine():
+    global _engine
+    if _engine is None:
+        _engine = create_engine(
+            config.DATABASE_URL,
+            pool_size=10,
+            max_overflow=20,
+            pool_pre_ping=True,
+            pool_recycle=3600,
+        )
+    return _engine
+
+
+def get_engine():
+    return _get_engine()
+
+
+def _get_session_local():
+    global _SessionLocal
+    if _SessionLocal is None:
+        _SessionLocal = sessionmaker(
+            bind=_get_engine(),
+            autoflush=False,
+            autocommit=False,
+        )
+    return _SessionLocal
 
 
 def init_db():
-    Base.metadata.create_all(bind=engine)
-    with engine.connect() as conn:
+    engine = _get_engine()
+    # pgvector 类型必须先于包含 Vector 列的表创建。
+    with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        conn.commit()
+    Base.metadata.create_all(bind=engine)
+    _apply_compat_migrations(engine)
+    logger.info("数据库初始化成功")
+
+
+def _apply_compat_migrations(engine) -> None:
+    """为旧安装执行幂等的轻量兼容迁移；正式环境仍建议使用 Alembic。"""
+    statements = [
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
+        "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id VARCHAR(64) DEFAULT ''",
+        "ALTER TABLE message_versions ADD COLUMN IF NOT EXISTS user_id VARCHAR(64) DEFAULT ''",
+        "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_traceback TEXT DEFAULT ''",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_config JSONB DEFAULT '{}'::jsonb",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_quality VARCHAR(32) DEFAULT 'unknown'",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "ALTER TABLE role_settings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "UPDATE role_settings SET is_active=TRUE, deleted_at=NULL WHERE role_key IN ('admin','user')",
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+
+def check_db_connection() -> bool:
+    try:
+        engine = _get_engine()
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True
+    except Exception as e:
+        logger.warning(f"数据库连接检查失败: {e}")
+        return False
+
+
+def has_searchable_chunks() -> bool:
+    session = get_session()
+    try:
+        return session.query(DocumentChunk.id).filter(DocumentChunk.deleted_at.is_(None)).first() is not None
+    finally:
+        session.close()
 
 
 def get_session() -> Session:
-    return SessionLocal()
+    return _get_session_local()()
 
 
 def insert_chunks(
@@ -65,10 +140,61 @@ def insert_chunks(
     return count
 
 
+def replace_document_chunks(
+    document_id: str,
+    document_name: str,
+    chunks: list[dict],
+    embeddings: list[list[float]],
+    metadata: dict | None = None,
+) -> int:
+    """在单个事务中替换文档向量，失败时保留旧版本。"""
+    session = get_session()
+    try:
+        session.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
+        for index, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
+            session.add(DocumentChunk(
+                document_id=document_id,
+                document_name=document_name,
+                chunk_index=index,
+                content=chunk["content"],
+                content_hash=hashlib.md5(f"{document_id}:{index}:{chunk['content']}".encode()).hexdigest(),
+                embedding=embedding,
+                page_number=chunk.get("page_range", (0, 0))[0],
+                heading=chunk.get("heading", ""),
+                has_table=1 if chunk.get("has_table") else 0,
+                token_count=chunk.get("token_count", _estimate_tokens(chunk["content"])),
+                meta_tags=metadata or {},
+            ))
+        session.commit()
+        return len(chunks)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def sync_document_chunk_metadata(document_id: str, metadata: dict) -> int:
+    session = get_session()
+    try:
+        count = session.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id,
+            DocumentChunk.deleted_at.is_(None),
+        ).update({DocumentChunk.meta_tags: metadata}, synchronize_session=False)
+        session.commit()
+        return count
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def vector_search(
     query_embedding: list[float],
     top_k: int = 5,
     document_ids: list[str] | None = None,
+    metadata_filter: dict | None = None,
 ) -> list[dict]:
     session = get_session()
     try:
@@ -78,10 +204,15 @@ def vector_search(
         )
         if document_ids:
             query = query.filter(DocumentChunk.document_id.in_(document_ids))
+        if metadata_filter:
+            query = query.filter(DocumentChunk.meta_tags.contains(metadata_filter))
+        query = query.filter(DocumentChunk.deleted_at.is_(None))
         query = query.order_by("distance").limit(top_k)
         results = query.all()
         return [
             {
+                "chunk_id": r.DocumentChunk.id,
+                "document_id": r.DocumentChunk.document_id,
                 "content": r.DocumentChunk.content,
                 "document_name": r.DocumentChunk.document_name,
                 "page_number": r.DocumentChunk.page_number,
@@ -102,12 +233,12 @@ def keyword_search(
 ) -> list[dict]:
     session = get_session()
     try:
-        ts_query = " & ".join(keywords.split())
+        ts_query = keywords.strip()
         query = text("""
-            SELECT content, document_name, page_number, heading, has_table,
-                   ts_rank(to_tsvector('simple', content), to_tsquery('simple', :query)) AS rank
+            SELECT id, document_id, content, document_name, page_number, heading, has_table,
+                   ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
             FROM document_chunks
-            WHERE to_tsvector('simple', content) @@ to_tsquery('simple', :query)
+            WHERE to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
             ORDER BY rank DESC
             LIMIT :limit
         """)
@@ -115,6 +246,8 @@ def keyword_search(
         result = session.execute(query, params)
         return [
             {
+                "chunk_id": row.id,
+                "document_id": row.document_id,
                 "content": row.content,
                 "document_name": row.document_name,
                 "page_number": row.page_number,
@@ -155,7 +288,7 @@ def delete_document_chunks(document_id: str):
 def list_documents() -> list[dict]:
     session = get_session()
     try:
-        docs = session.query(Document).order_by(Document.created_at.desc()).all()
+        docs = session.query(Document).filter(Document.deleted_at.is_(None)).order_by(Document.created_at.desc()).all()
         result = []
         for d in docs:
             chunk_count = get_document_chunks(d.id)
@@ -180,6 +313,96 @@ def save_document(doc: Document):
     except Exception:
         session.rollback()
         raise
+    finally:
+        session.close()
+
+
+def search_chunks(query: str, top_k: int = 10) -> list[dict]:
+    session = get_session()
+    try:
+        ts_query = query.strip()
+        sql = text("""
+            SELECT id, document_id, content, document_name, page_number, heading, has_table,
+                   ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
+            FROM document_chunks
+            WHERE to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+               OR content ILIKE '%' || :raw_query || '%'
+            ORDER BY rank DESC NULLS LAST
+            LIMIT :limit
+        """)
+        result = session.execute(sql, {"query": ts_query, "raw_query": query, "limit": top_k})
+        return [
+            {
+                "chunk_id": row.id,
+                "document_id": row.document_id,
+                "content": row.content[:300],
+                "document_name": row.document_name,
+                "page_number": row.page_number,
+                "heading": row.heading,
+                "has_table": bool(row.has_table),
+                "score": round(float(row.rank) if row.rank else 0, 4),
+            }
+            for row in result
+        ]
+    finally:
+        session.close()
+
+
+def search_chunks_with_filter(
+    query: str, top_k: int = 10, metadata_filter: dict | None = None
+) -> list[dict]:
+    """
+    带元数据过滤的全文搜索 — 用于岗位角色知识隔离
+
+    避坑指南：
+    1. metadata_filter 做 JSONB 包含查询，如 metadata @> '{"chip_platform":"ESP32"}'
+    2. 空 filter 时退化为普通搜索
+    3. 使用 GIN 索引加速 JSONB 查询
+    """
+    session = get_session()
+    try:
+        ts_query = query.strip()
+        params = {"query": ts_query, "raw_query": query, "limit": top_k}
+
+        if metadata_filter:
+            import json as _json
+            filter_json = _json.dumps(metadata_filter)
+            sql = text(f"""
+                SELECT id, document_id, content, document_name, page_number, heading, has_table,
+                       ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
+                FROM document_chunks
+                WHERE (to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+                       OR content ILIKE '%' || :raw_query || '%')
+                  AND metadata @> CAST(:filter_json AS jsonb)
+                ORDER BY rank DESC NULLS LAST
+                LIMIT :limit
+            """)
+            params["filter_json"] = filter_json
+        else:
+            sql = text("""
+                SELECT id, document_id, content, document_name, page_number, heading, has_table,
+                       ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
+                FROM document_chunks
+                WHERE to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+                   OR content ILIKE '%' || :raw_query || '%'
+                ORDER BY rank DESC NULLS LAST
+                LIMIT :limit
+            """)
+
+        result = session.execute(sql, params)
+        return [
+            {
+                "chunk_id": row.id,
+                "document_id": row.document_id,
+                "content": row.content[:300],
+                "document_name": row.document_name,
+                "page_number": row.page_number,
+                "heading": row.heading,
+                "has_table": bool(row.has_table),
+                "score": round(float(row.rank) if row.rank else 0, 4),
+            }
+            for row in result
+        ]
     finally:
         session.close()
 

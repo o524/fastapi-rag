@@ -1,0 +1,72 @@
+# ============================================================
+# 嵌入式C代码规范 - 岗位特异性 LoRA 微调配置
+# 目标岗位：ESP32/HC32/RK3588 嵌入式开发工程师
+# 使用方式：python -m enterprise_ai_middleware.module4_finetune.train \
+#             --config lora_config_embedded_c.yaml
+# ============================================================
+
+# 模型配置
+model:
+  base_model: "unsloth/Qwen2.5-7B-Instruct"
+  load_in_4bit: true
+  max_seq_length: 2048
+  dtype: null
+  trust_remote_code: true
+
+# LoRA 配置
+# 避坑：嵌入式C代码规范的数据集较小（通常 500-2000 条），
+#       r=8 足以捕捉模式，过大会过拟合。
+lora:
+  r: 8
+  lora_alpha: 8
+  lora_dropout: 0.05                    # 数据量小时增加 dropout 防过拟合
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  bias: "none"
+  use_gradient_checkpointing: "unsloth"
+
+# 训练配置
+training:
+  output_dir: "./output/lora-embedded-c"
+  num_train_epochs: 5                   # 数据量少时增加 epoch
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-4                 # 降低学习率，防止灾难性遗忘
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  optim: "adamw_8bit"
+  fp16: false
+  bf16: true
+  logging_steps: 10
+  save_steps: 50                        # 更频繁地保存 checkpoint
+  save_total_limit: 5
+  seed: 42
+  eval_strategy: "steps"
+  eval_steps: 50
+
+# 数据集配置
+dataset:
+  format: "sharegpt"
+  train_file: "./data/embedded_c_train.jsonl"
+  eval_file: "./data/embedded_c_eval.jsonl"
+  system_prompt: |
+    你是一个嵌入式C语言代码规范审查专家，服务于硬核科技/IoT研发团队。
+    你的职责：
+    1. 审查嵌入式C代码是否符合 MISRA-C:2012 规范
+    2. 检查代码是否符合公司内部编码规范（命名、注释、错误处理）
+    3. 识别潜在的缓冲区溢出、空指针解引用、资源泄漏等问题
+    4. 针对 ESP32、HC32、RK3588 等芯片平台，给出平台特定的优化建议
+    5. 涉及 FreeRTOS 任务时，检查任务优先级、栈大小、死锁风险
+
+    回答规范：
+    - 违规项使用 [MISRA-Rule-X.X] 格式标注
+    - 严重程度分为：🔴致命 / 🟠严重 / 🟡警告 / 🔵建议
+    - 给出修改前后的代码对比
+    - 涉及硬件操作时，添加安全警告

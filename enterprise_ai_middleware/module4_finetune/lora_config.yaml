@@ -1,0 +1,53 @@
+# LoRA 微调配置文件
+# 使用方式：将此配置传入 Unsloth 或 LLaMA-Factory
+
+# 模型配置
+model:
+  base_model: "unsloth/Qwen2.5-7B-Instruct"  # 基座模型
+  load_in_4bit: true                          # 4bit 量化加载，节省显存
+  max_seq_length: 2048                        # 最大序列长度
+  dtype: null                                 # null = 自动检测
+  trust_remote_code: true                     # 信任自定义模型代码
+
+# LoRA 配置
+lora:
+  r: 16                        # LoRA rank，越大表达能力越强但参数量越多
+  lora_alpha: 16               # 缩放因子，通常与 r 保持一致
+  lora_dropout: 0.0            # dropout，防止过拟合，数据量小时可设为 0.05
+  target_modules:               # 目标模块，Qwen2.5 的 attention 层
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  bias: "none"                 # 不训练 bias
+  use_gradient_checkpointing: "unsloth"  # 梯度检查点，节省显存
+
+# 训练配置
+training:
+  output_dir: "./output/lora-qwen-7b"
+  num_train_epochs: 3
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4         # 有效 batch_size = 2 * 4 = 8
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  optim: "adamw_8bit"
+  fp16: false
+  bf16: true
+  logging_steps: 10
+  save_steps: 100
+  save_total_limit: 3
+  seed: 42
+
+# 数据集配置
+dataset:
+  format: "sharegpt"          # Alpaca / ShareGPT 格式
+  train_file: "./data/train.jsonl"
+  eval_file: "./data/eval.jsonl"
+  system_prompt: |
+    你是一个企业级智能业务助手，负责回答公司内部制度、流程、技术规范相关问题。
+    回答必须基于提供的文档内容，不得编造。如果信息不足，请明确说明。

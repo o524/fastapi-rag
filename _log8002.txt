@@ -1,0 +1,8 @@
+INFO:     Started server process [82608]
+INFO:     Waiting for application startup.
+2026-08-19 13:47:46,336 [INFO] main: 正在启动 RAG 智能问答服务...
+2026-08-19 13:47:46,340 [INFO] storage.pgvector_store: 数据库初始化成功
+2026-08-19 13:47:46,341 [INFO] main: 数据库初始化成功
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8002 (Press CTRL+C to quit)
+INFO:     127.0.0.1:59854 - "GET / HTTP/1.1" 200 OK

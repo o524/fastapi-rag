@@ -1,0 +1,42 @@
+[
+  {
+    "id": "groq",
+    "name": "Groq 免费",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key": "gsk_请替换为你的Groq_API_Key",
+    "model": "llama-3.1-8b-instant",
+    "embedding_model": "text-embedding-ada-002",
+    "is_active": false,
+    "provider": "groq"
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek 免费",
+    "base_url": "https://api.deepseek.com",
+    "api_key": "sk-请替换为你的DeepSeek_API_Key",
+    "model": "deepseek-chat",
+    "embedding_model": "text-embedding-ada-002",
+    "is_active": false,
+    "provider": "deepseek"
+  },
+  {
+    "id": "siliconflow",
+    "name": "硅基流动 免费",
+    "base_url": "https://api.siliconflow.cn/v1",
+    "api_key": "sk-请替换为你的硅基流动_API_Key",
+    "model": "Qwen/Qwen2.5-7B-Instruct",
+    "embedding_model": "BAAI/bge-large-zh-v1.5",
+    "is_active": false,
+    "provider": "siliconflow"
+  },
+  {
+    "id": "gpt4o",
+    "name": "ofox",
+    "base_url": "https://api.ofox.ai/v1",
+    "api_key": "sk-of-vTvVsoplFYygzgquFXilgiVTxtTyxHuNwVmBARWOAxoUgHaJjMTUNBADmSFitBoe",
+    "model": "gpt-4o-mini",
+    "embedding_model": "text-embedding-3-small",
+    "is_active": true,
+    "provider": "openai"
+  }
+]
