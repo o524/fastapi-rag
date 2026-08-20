@@ -33,7 +33,7 @@
     "id": "gpt4o",
     "name": "ofox",
     "base_url": "https://api.ofox.ai/v1",
-    "api_key": "sk-of-vTvVsoplFYygzgquFXilgiVTxtTyxHuNwVmBARWOAxoUgHaJjMTUNBADmSFitBoe",
+    "api_key": "sk-of-",
     "model": "gpt-4o-mini",
     "embedding_model": "text-embedding-3-small",
     "is_active": false,
