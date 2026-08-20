@@ -157,6 +157,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans
       </select>
     </span>
     <span class="spacer"></span>
+    <span class="model-info" style="margin-right:8px"><span>🗂️</span><select id="projectSelect" onchange="switchProject()" style="background:var(--border);border:none;color:var(--text);padding:2px 6px;border-radius:10px;font-size:11px"><option value="">公共知识库</option></select></span>
     <div class="export-menu">
       <button class="btn-sm" id="exportBtn" style="display:none">📥 导出 ▾</button>
       <div class="export-dropdown">
@@ -196,6 +197,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans
         <span><kbd>Shift+Enter</kbd> 换行</span>
         <span>Top-K: <select id="topK" onchange="updateTopK()"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></span>
         <span><label style="cursor:pointer"><input type="checkbox" id="streamMode" checked> 流式</label></span>
+        <span>模式: <select id="interactionMode" onchange="switchInteractionMode()"><option value="qa">项目问答</option><option value="develop">开发并修正</option></select></span>
         <span style="flex:1"></span>
         <span id="tokenBadge"></span>
       </div>
@@ -222,6 +224,9 @@ async function doLogin(){
 let currentSession=null;
 let sessions=[];
 let currentModel='';
+let currentProject=localStorage.getItem('rag-project')||'';
+let availableProjects=[];
+let pendingChatChanges=[];
 let availableModels=[];
 let activeRequest=null;
 let lastQuestion='';
@@ -270,6 +275,7 @@ async function init(){
     document.getElementById('statusText').textContent='服务在线';
     await loadModels();
     await loadRoles();
+    await loadProjects();
   }catch(e){
     document.getElementById('statusText').textContent='离线';
     document.getElementById('statusDot').style.background='var(--danger)';
@@ -318,6 +324,9 @@ function switchRole(){
 function loadSessions(){
   const saved=localStorage.getItem('rag-sessions');
   if(saved)try{sessions=JSON.parse(saved)}catch(e){sessions=[]}
+  const remembered=localStorage.getItem('rag-current-session');
+  if(!currentSession&&remembered&&sessions.some(s=>s.id===remembered))currentSession=remembered;
+  if(!currentSession&&sessions.length)currentSession=sessions[0].id;
   renderSessions();
 }
 
@@ -334,7 +343,8 @@ function renderSessions(){
 }
 
 function newSession(){
-  currentSession='sess_'+Date.now().toString(36);
+  currentSession='sess_'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36));
+  localStorage.setItem('rag-current-session',currentSession);
   sessions.unshift({id:currentSession,title:'新会话',created:new Date().toISOString()});
   saveSessions();renderSessions();
   document.getElementById('chatMessages').innerHTML='';
@@ -344,6 +354,7 @@ function newSession(){
 
 function switchSession(id){
   currentSession=id;
+  localStorage.setItem('rag-current-session',id);
   renderSessions();
   document.getElementById('exportBtn').style.display='inline-flex';
   loadHistory(id);
@@ -353,7 +364,7 @@ async function deleteSession(id){
   try{await api('/rag/history/'+encodeURIComponent(id),{method:'DELETE'})}catch(e){showToast('服务端会话清理失败: '+e.message,'warning')}
   const idx=sessions.findIndex(s=>s.id===id);
   if(idx>=0)sessions.splice(idx,1);
-  if(currentSession===id){currentSession=sessions.length?sessions[0].id:null}
+  if(currentSession===id){currentSession=sessions.length?sessions[0].id:null;currentSession?localStorage.setItem('rag-current-session',currentSession):localStorage.removeItem('rag-current-session')}
   saveSessions();renderSessions();
   if(!currentSession){document.getElementById('chatMessages').innerHTML='';document.getElementById('exportBtn').style.display='none'}
 }
@@ -399,17 +410,21 @@ async function askQuestion(){
   bubble.innerHTML='<div class="loading-dots"><span></span><span></span><span></span></div>';
   msgs.scrollTop=msgs.scrollHeight;
 
+  if(document.getElementById('interactionMode').value==='develop'){
+    await askProjectDeveloper(q,aiMsg,bubble,msgs,sendBtn);return;
+  }
+
   if(stream){
     let answer='',streamError='',messageId='';
     try{
       sendBtn.disabled=false;sendBtn.textContent='停止';sendBtn.onclick=stopGeneration;
-      const r=await api('/rag/query/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:activeRequest.signal,body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel||undefined,role:currentRole||undefined})});
+      const r=await api('/rag/query/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:activeRequest.signal,body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel||undefined,role:currentRole||undefined,project_id:currentProject||undefined})});
       const reader=r.body.getReader();const decoder=new TextDecoder();let buffer='';
       while(true){const{value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});
         const lines=buffer.split('\n');buffer=lines.pop()||'';
         for(const line of lines){if(!line.startsWith('data: '))continue;
           try{const data=JSON.parse(line.slice(6));
-            if(data.type==='meta'){showSources(data.sources,msgs);updateSessionTitle(q);if(data.retrieval?.strategy==='no_context')showToast('知识库未召回资料，本次将基于通用知识回答','warning')}
+            if(data.type==='meta'){showSources(data.sources,msgs);updateSessionTitle(q)}
             else if(data.type==='token'){answer+=data.content;bubble.innerHTML=renderMarkdown(answer);highlightCode(bubble)}
             else if(data.type==='done'){messageId=data.message_id||'';document.getElementById('tokenBadge').textContent=`Token: ~${data.token_usage?.answer_tokens||0}`}
             else if(data.type==='error'){streamError=data.content||'生成失败';showToast(streamError,'error')}
@@ -424,7 +439,7 @@ async function askQuestion(){
     }catch(e){if(e.name==='AbortError'){if(!answer)bubble.textContent='已停止生成';else addMessageActions(aiMsg,answer,q)}else{bubble.innerHTML='<span style="color:var(--danger)">请求失败: '+escapeHtml(e.message)+'</span>';addRetryAction(aiMsg,q)}}
   }else{
     try{
-      const r=await api('/rag/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel,role:currentRole||undefined})});
+      const r=await api('/rag/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,session_id:currentSession,top_k:topK,model_id:currentModel,role:currentRole||undefined,project_id:currentProject||undefined})});
       const d=await r.json();
       bubble.innerHTML=renderMarkdown(d.answer);highlightCode(bubble);
       addMessageActions(aiMsg,d.answer,q,d.message_id);
@@ -457,7 +472,7 @@ function createMsg(role,content,messageId=''){
 
 function updateSessionTitle(question){
   const idx=sessions.findIndex(s=>s.id===currentSession);
-  if(idx>=0&&(!sessions[idx].title||sessions[idx].title===currentSession.substring(0,10))){
+  if(idx>=0&&(!sessions[idx].title||sessions[idx].title==='新会话'||sessions[idx].title===currentSession.substring(0,10))){
     sessions[idx].title=question.substring(0,30);saveSessions();renderSessions();
   }
 }
@@ -465,6 +480,25 @@ function updateSessionTitle(question){
 function handleKeyDown(e){
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askQuestion()}
 }
+
+async function loadProjects(){try{const r=await api('/projects');availableProjects=await r.json();const sel=document.getElementById('projectSelect');sel.innerHTML='<option value="">公共知识库</option>'+availableProjects.map(p=>`<option value="${p.id}">${p.workspace_mode==='local'?'📂 ':''}${escapeHtml(p.name)}</option>`).join('');if(availableProjects.some(p=>p.id===currentProject)){sel.value=currentProject;applyProjectRole()}else{currentProject='';localStorage.removeItem('rag-project')}}catch(e){}}
+function switchProject(){currentProject=document.getElementById('projectSelect').value;localStorage.setItem('rag-project',currentProject);applyProjectRole();showToast(currentProject?'已切换本地项目，项目角色与源码上下文已启用':'已切换公共知识库')}
+function applyProjectRole(){const p=availableProjects.find(x=>x.id===currentProject);const role=(p?.settings||{}).role||'';if(role){currentRole=role;document.getElementById('roleSelect').value=role;localStorage.setItem('rag-role',role)}}
+function switchInteractionMode(){const mode=document.getElementById('interactionMode').value;if(mode==='develop'&&!currentProject){showToast('开发并修正模式必须先选择本地项目','warning')}document.getElementById('streamMode').disabled=mode==='develop'}
+
+async function askProjectDeveloper(q,aiMsg,bubble,msgs,sendBtn){
+  if(!currentProject){bubble.innerHTML='<span style="color:var(--danger)">请先在顶部选择已挂载的本地项目。</span>';finishProjectRequest(sendBtn,msgs);return}
+  try{
+    const project=availableProjects.find(x=>x.id===currentProject);if(!project||project.workspace_mode!=='local')throw new Error('请选择通过“挂载本地项目”创建的项目');
+    const r=await api(`/projects/${currentProject}/agent/propose`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:q,paths:[],role:currentRole||null})});const d=await r.json();pendingChatChanges=d.files||[];
+    let html=renderMarkdown(d.summary||'分析完成。');html+=`<div style="font-size:11px;color:var(--text-secondary);margin-top:8px">已读取源码：${escapeHtml((d.context_paths||[]).join('、')||'未自动命中，请在任务中写明文件名或符号名')}</div>`;
+    if(pendingChatChanges.length)html+=`<div style="margin-top:10px">拟修改：${pendingChatChanges.map(x=>'<code>'+escapeHtml(x.path)+'</code>').join('、')}</div><button class="btn-sm" style="margin-top:8px" onclick="applyChatProjectChanges(this)">确认并写入本地项目（${pendingChatChanges.length}个文件）</button>`;
+    bubble.innerHTML=html;highlightCode(bubble);updateSessionTitle(q)
+  }catch(e){bubble.innerHTML='<span style="color:var(--danger)">项目开发失败: '+escapeHtml(e.message)+'</span>'}
+  finishProjectRequest(sendBtn,msgs)
+}
+function finishProjectRequest(sendBtn,msgs){document.getElementById('questionInput').value='';sendBtn.disabled=false;sendBtn.textContent='发送';sendBtn.onclick=askQuestion;activeRequest=null;msgs.scrollTop=msgs.scrollHeight}
+async function applyChatProjectChanges(btn){if(!pendingChatChanges.length||!confirm('确认将这些修改写入本地项目目录？'))return;btn.disabled=true;try{const r=await api(`/projects/${currentProject}/agent/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:pendingChatChanges})});const d=await r.json();btn.textContent='已写入: '+d.paths.join('、');pendingChatChanges=[];showToast('本地项目文件已更新')}catch(e){btn.disabled=false;showToast('写入失败: '+e.message,'error')}}
 async function clearCurrentContext(){if(!currentSession)return;if(!confirm('清除当前会话上下文？此操作不可撤销。'))return;await api('/rag/history/'+encodeURIComponent(currentSession),{method:'DELETE'});document.getElementById('chatMessages').innerHTML='';showToast('当前上下文已清除')}
 function stopGeneration(){if(activeRequest)activeRequest.abort()}
 function escapeHtml(text){const d=document.createElement('div');d.textContent=text||'';return d.innerHTML}

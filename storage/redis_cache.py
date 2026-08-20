@@ -39,11 +39,16 @@ def _get_client() -> redis.Redis | None:
         return None
 
 
-def cache_embedding(text: str, embedding: list[float]) -> bool:
+def _embedding_key(text: str, namespace: str = "default") -> str:
+    digest = hashlib.sha256(f"{namespace}\0{text}".encode()).hexdigest()
+    return f"emb:{digest}"
+
+
+def cache_embedding(text: str, embedding: list[float], namespace: str = "default") -> bool:
     client = _get_client()
     if client is None:
         return False
-    key = f"emb:{hashlib.md5(text.encode()).hexdigest()}"
+    key = _embedding_key(text, namespace)
     try:
         client.setex(key, config.CACHE_TTL, json.dumps(embedding))
         return True
@@ -51,11 +56,11 @@ def cache_embedding(text: str, embedding: list[float]) -> bool:
         return False
 
 
-def get_cached_embedding(text: str) -> list[float] | None:
+def get_cached_embedding(text: str, namespace: str = "default") -> list[float] | None:
     client = _get_client()
     if client is None:
         return None
-    key = f"emb:{hashlib.md5(text.encode()).hexdigest()}"
+    key = _embedding_key(text, namespace)
     try:
         data = client.get(key)
         if data:

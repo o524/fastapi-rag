@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from datetime import datetime
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends, Query
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends, Query, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -21,6 +21,79 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/document", tags=["文档管理"])
 pipeline = RAGPipeline()
 parser = DocumentParserPipeline(chunk_size=config.CHUNK_SIZE, chunk_overlap=config.CHUNK_OVERLAP)
+
+
+def _infer_metadata(filename: str, metadata: dict) -> dict:
+    """Fill common platform tags without overwriting administrator input."""
+    inferred = dict(metadata)
+    upper = filename.upper()
+    mappings = (
+        (("HC32F4A0",), {"chip_platform": "HC32F4A0", "tech_stack": "ARM Cortex-M4"}),
+        (("ESP32",), {"chip_platform": "ESP32", "tech_stack": "FreeRTOS"}),
+        (("RK3588", "RV1126"), {"chip_platform": "RK3588,RV1126", "tech_stack": "Linux,NPU"}),
+    )
+    for markers, values in mappings:
+        if any(marker in upper for marker in markers):
+            for key, value in values.items():
+                inferred.setdefault(key, value)
+            break
+    return inferred
+
+
+def _celery_worker_available() -> bool:
+    try:
+        return bool(parse_document_task.app.control.inspect(timeout=0.5).ping())
+    except Exception:
+        return False
+
+
+def _run_parse_locally(document_id: str, task_id: str, parse_config: dict) -> None:
+    """Worker 缺失时由 FastAPI 线程池执行，避免任务永久停留在 pending。"""
+    result = parse_document_task.apply(
+        kwargs={"document_id": document_id, "parse_config": parse_config},
+        task_id=task_id,
+        throw=False,
+    )
+    if result.failed():
+        logger.error("本地解析任务失败 document_id=%s: %s", document_id, result.result)
+
+
+def recover_orphaned_documents_locally() -> None:
+    """Recover queue entries left behind when the application had no worker."""
+    if _celery_worker_available():
+        return
+    session = get_session()
+    lock_acquired = False
+    try:
+        lock_acquired = bool(session.execute(text("SELECT pg_try_advisory_lock(82461021)")).scalar())
+        if not lock_acquired:
+            return
+        documents = session.query(Document).filter(
+            Document.deleted_at.is_(None), Document.status.in_(("pending", "parsing"))
+        ).order_by(Document.created_at).all()
+        for document in documents:
+            document_id = document.id
+            old_jobs = session.query(ParseJob).filter(
+                ParseJob.document_id == document_id,
+                ParseJob.status.in_(("pending", "parsing")),
+            ).all()
+            for old_job in old_jobs:
+                old_job.status, old_job.stage = "superseded", "orphan_recovered"
+                old_job.error_type = "WorkerUnavailable"
+                old_job.error_message = "服务重启时检测到无 Worker 的遗留任务，已转本地恢复"
+            task_id = uuid.uuid4().hex
+            parse_config = document.parse_config or ParseConfigRequest().model_dump()
+            document.status, document.parse_error = "pending", ""
+            session.add(ParseJob(document_id=document_id, task_id=task_id, status="pending", stage="local_recovery", parse_config=parse_config))
+            session.commit()
+            logger.warning("开始恢复遗留解析任务 document_id=%s", document_id)
+            _run_parse_locally(document_id, task_id, parse_config)
+    except Exception:
+        logger.exception("遗留解析任务恢复失败")
+    finally:
+        if lock_acquired:
+            session.execute(text("SELECT pg_advisory_unlock(82461021)"))
+        session.close()
 
 
 class DocumentUploadResponse(BaseModel):
@@ -51,6 +124,7 @@ class ParseConfigRequest(BaseModel):
     chunk_size: int = Field(default=500, ge=100, le=4000)
     chunk_overlap: int = Field(default=50, ge=0, le=1000)
     timeout_seconds: int = Field(default=300, ge=30, le=1800)
+    extract_tables: bool | None = None
 
 
 # ============================================================
@@ -62,9 +136,11 @@ class ParseConfigRequest(BaseModel):
 # ============================================================
 @router.post("/upload", response_model=DocumentUploadResponse)
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     parse_config_json: str = Form("{}"),
     metadata_json: str = Form("{}"),
+    project_id: str = Form(""),
     user: dict = Depends(get_current_user),
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -75,6 +151,7 @@ async def upload_document(
         metadata = json.loads(metadata_json or "{}")
         if not isinstance(metadata, dict):
             raise ValueError("metadata 必须是 JSON 对象")
+        metadata = _infer_metadata(file.filename or "", metadata)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"解析参数无效: {exc}") from exc
 
@@ -85,6 +162,11 @@ async def upload_document(
     # 永不以用户文件名作为存储名，避免同名覆盖和 Windows 文件占用冲突。
     file_path = upload_dir / f"{document_id}.pdf"
     content = await file.read()
+    await file.close()
+    if not content:
+        raise HTTPException(status_code=400, detail="PDF 文件为空")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="文件内容不是有效的 PDF")
 
     session = get_session()
     try:
@@ -95,6 +177,7 @@ async def upload_document(
             file_size=len(content),
             status=config.DOC_STATUS["PENDING"],
             uploaded_by=user.get("sub", ""),
+            project_id=project_id,
             meta_tags=metadata,
             parse_config=parse_config.model_dump(),
         )
@@ -132,10 +215,14 @@ async def upload_document(
         raise HTTPException(status_code=500, detail=f"上传目录不可写: {upload_dir}") from exc
 
     try:
-        parse_document_task.apply_async(
-            kwargs={"document_id": document_id, "parse_config": parse_config.model_dump()},
-            task_id=task_id,
-        )
+        task_kwargs = {"document_id": document_id, "parse_config": parse_config.model_dump()}
+        if _celery_worker_available():
+            parse_document_task.apply_async(kwargs=task_kwargs, task_id=task_id)
+        else:
+            background_tasks.add_task(
+                _run_parse_locally, document_id, task_id, parse_config.model_dump()
+            )
+            logger.warning("Celery Worker 不在线，文档 %s 使用本地后台解析", document_id)
         return DocumentUploadResponse(
             document_id=document_id,
             document_name=file.filename,
@@ -202,6 +289,7 @@ def list_documents(
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = None,
     status: str | None = None,
+    project_id: str | None = None,
     user: dict = Depends(get_current_user),
 ):
     session = get_session()
@@ -211,6 +299,8 @@ def list_documents(
             query = query.filter(Document.name.ilike(f"%{keyword}%"))
         if status:
             query = query.filter(Document.status == status)
+        if project_id is not None:
+            query = query.filter(Document.project_id == project_id)
         total = query.count()
         docs = (
             query
@@ -231,6 +321,7 @@ def list_documents(
                 "parse_quality": d.parse_quality,
                 "metadata": d.meta_tags,
                 "uploaded_by": d.uploaded_by,
+                "project_id": d.project_id,
                 "created_at": d.created_at.isoformat() if d.created_at else None,
                 "updated_at": d.updated_at.isoformat() if d.updated_at else None,
             }
@@ -288,14 +379,14 @@ def update_document(
         version = doc.version
         session.commit()
         if metadata_changed:
-            sync_document_metadata_task.apply_async(
-                kwargs={"document_id": document_id, "expected_version": version},
-                task_id=f"metadata-{document_id}-{version}",
-            )
-            session.query(ParseJob).filter(ParseJob.task_id == task_id).update({
-                ParseJob.status: "failed", ParseJob.stage: "dispatch_failed",
-                ParseJob.error_type: type(e).__name__, ParseJob.error_message: str(e)[:4000],
-            }, synchronize_session=False)
+            try:
+                sync_document_metadata_task.apply_async(
+                    kwargs={"document_id": document_id, "expected_version": version},
+                    task_id=f"metadata-{document_id}-{version}",
+                )
+            except Exception as exc:
+                logger.warning("Metadata 异步同步投递失败，改为同步执行: %s", exc)
+                sync_document_metadata_task(document_id, version)
         return {"message": "文档已更新", "version": version, "vector_sync_queued": metadata_changed}
     finally:
         session.close()
@@ -327,6 +418,7 @@ def get_document_chunks(document_id: str, user: dict = Depends(get_current_user)
 @router.post("/{document_id}/reparse")
 def reparse_document(
     document_id: str,
+    background_tasks: BackgroundTasks,
     parse_config: ParseConfigRequest | None = None,
     admin: dict = Depends(require_admin),
 ):
@@ -348,7 +440,11 @@ def reparse_document(
         doc.parse_config = effective_config
         session.add(ParseJob(document_id=document_id, task_id=task_id, status="pending", stage="queued", parse_config=effective_config))
         session.commit()
-        parse_document_task.apply_async(kwargs={"document_id": document_id, "parse_config": effective_config}, task_id=task_id)
+        if _celery_worker_available():
+            parse_document_task.apply_async(kwargs={"document_id": document_id, "parse_config": effective_config}, task_id=task_id)
+        else:
+            background_tasks.add_task(_run_parse_locally, document_id, task_id, effective_config)
+            logger.warning("Celery Worker 不在线，文档 %s 使用本地后台重新解析", document_id)
         return {"message": "文档已进入重新解析队列", "document_id": document_id, "task_id": task_id, "status": "pending"}
     except HTTPException:
         session.rollback()

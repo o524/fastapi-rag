@@ -97,6 +97,7 @@ table tr:hover td{background:rgba(88,166,255,.04)}
     <div class="nav-item" data-panel="users"><span class="icon">👥</span>用户与角色</div>
         <div class="nav-item" data-panel="roles"><span class="icon">🎭</span>角色编辑</div>
     <div class="nav-item" data-panel="documents"><span class="icon">📄</span>文档管理</div>
+    <div class="nav-item" data-panel="projects"><span class="icon">🗂️</span>项目工作区</div>
     <div class="section">配置</div>
     <div class="nav-item" data-panel="models"><span class="icon">🔌</span>模型接入</div>
     <div class="nav-item" data-panel="settings"><span class="icon">⚙️</span>系统设置</div>
@@ -157,6 +158,7 @@ table tr:hover td{background:rgba(88,166,255,.04)}
       <div id="roleEditList"></div>
     </div>
     <div class="panel" id="panel-documents">
+      <div class="form-group"><label>归属项目（可选）</label><select id="uploadProject"><option value="">公共知识库</option></select></div>
       <div class="upload-zone" id="uploadZone">
         <input type="file" id="fileInput" accept=".pdf" style="display:none">
         <div class="icon">📁</div>
@@ -169,6 +171,24 @@ table tr:hover td{background:rgba(88,166,255,.04)}
         <button class="btn btn-outline btn-sm" onclick="loadDocuments()">刷新</button>
       </div>
       <div id="docGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px"></div>
+    </div>
+
+    <div class="panel" id="panel-projects">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span style="font-weight:600">本地项目级工作区</span><span><button class="btn btn-primary btn-sm" onclick="mountLocalProject()">📂 挂载本地项目</button> <button class="btn btn-outline btn-sm" onclick="createProject()">＋ 空白项目</button></span></div>
+      <div style="display:grid;grid-template-columns:280px minmax(0,1fr);gap:14px">
+        <div class="card" id="projectList" style="max-height:620px;overflow:auto"></div>
+        <div class="card"><div id="projectEmpty" style="color:var(--text-secondary)">选择项目后可维护项目指令、文件树并在线编辑 UTF-8 文本文件。</div>
+          <div id="projectEditor" style="display:none">
+            <div id="projectLocalPath" style="font-size:12px;color:var(--primary);margin-bottom:10px"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="form-group"><label>项目名称</label><input id="projectName"></div><div class="form-group"><label>开发角色</label><select id="projectRole"><option value="">默认角色</option></select></div></div><div class="form-group"><label>项目说明</label><input id="projectDescription"></div>
+            <div class="form-group"><label>项目指令（自动注入该项目问答）</label><textarea id="projectInstructions" rows="5"></textarea></div>
+            <button class="btn btn-primary btn-sm" onclick="saveProject()">保存项目</button> <button class="btn btn-danger btn-sm" onclick="archiveProject()">归档项目</button>
+            <hr style="border-color:var(--border);margin:16px 0"><div style="display:flex;gap:8px;margin-bottom:10px"><input id="projectFilePath" placeholder="例如 src/main.py" style="flex:1"><button class="btn btn-outline btn-sm" onclick="openProjectFile()">打开/新建</button></div>
+            <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px">勾选多个文件作为 AI 开发上下文；点击文件名进行编辑。</div><div id="projectFiles" style="font-size:12px;max-height:180px;overflow:auto;margin-bottom:10px"></div><textarea id="projectFileContent" rows="14" spellcheck="false" style="font-family:Consolas,monospace" placeholder="选择或输入文件路径后编辑"></textarea>
+            <button class="btn btn-primary btn-sm" onclick="saveProjectFile()">保存文件</button>
+            <hr style="border-color:var(--border);margin:16px 0"><h3 style="padding:0;border:0">🤖 项目开发代理</h3><textarea id="projectAgentPrompt" rows="4" placeholder="例如：检查所选文件的驱动初始化流程，修复错误并同步修改头文件。"></textarea>
+            <button class="btn btn-primary btn-sm" onclick="proposeProjectChanges()">分析并生成修改</button><div id="projectAgentResult" style="margin-top:10px"></div>
+          </div></div>
+      </div>
     </div>
 
     <div class="panel" id="panel-models">
@@ -258,9 +278,11 @@ table tr:hover td{background:rgba(88,166,255,.04)}
 
     <div class="panel" id="panel-search">
       <div class="search-box">
+        <select id="searchDocument" onchange="loadSearchPreview()" style="min-width:240px;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:6px"><option value="">全部文档</option></select>
         <input class="form-group" style="flex:1" id="searchInput" placeholder="搜索文档内容..." onkeydown="if(event.key==='Enter')searchDocs()" style="padding:8px 12px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px">
         <button class="btn btn-primary" onclick="searchDocs()">搜索</button>
       </div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px">默认展示最近入库分块；输入关键词后执行混合检索。</div>
       <div class="search-results" id="searchResults"></div>
     </div>
 
@@ -271,6 +293,7 @@ table tr:hover td{background:rgba(88,166,255,.04)}
         <button class="btn btn-outline" onclick="exportSession()">导出</button>
         <select id="exportFormat" style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:6px;font-size:13px"><option>json</option><option>markdown</option><option>txt</option></select>
       </div>
+      <div id="sessionListPreview" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:14px"></div>
       <div id="sessionHistory" style="display:flex;flex-direction:column;gap:8px"></div>
     </div>
 
@@ -309,7 +332,7 @@ table tr:hover td{background:rgba(88,166,255,.04)}
 <script>
 const API='';let editingUserId=null;
 let activePanel='dashboard';
-const panelTitles={dashboard:'控制台',users:'用户与角色',roles:'角色编辑',documents:'文档管理',models:'模型接入',settings:'系统设置',search:'文档搜索',sessions:'会话查询',badcases:'Bad Case',integrity:'完整性检查'};
+const panelTitles={dashboard:'控制台',users:'用户与角色',roles:'角色编辑',documents:'文档管理',projects:'项目工作区',models:'模型接入',settings:'系统设置',search:'文档搜索',sessions:'会话查询',badcases:'Bad Case',integrity:'完整性检查'};
 
 (function loadTheme(){const t=localStorage.getItem('rag-admin-theme')||'dark';document.documentElement.setAttribute('data-theme',t)})();
 function toggleTheme(){const c=document.documentElement.getAttribute('data-theme');const n=c==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);localStorage.setItem('rag-admin-theme',n)}
@@ -331,9 +354,12 @@ function switchPanel(p){
   if(p==='dashboard')loadDashboard();
   if(p==='users'){loadUsers();loadRoles()}
   if(p==='documents')loadDocuments();
+  if(p==='projects')loadProjects();
   if(p==='settings')loadConfig();
   if(p==='roles')loadRoleEditList();
   if(p==='models')loadModelAdmin();
+  if(p==='search')loadSearchPreview();
+  if(p==='sessions')loadSessionList();
   if(p==='badcases')loadBadCases();
   if(p==='integrity')loadIntegrity();
 }
@@ -462,14 +488,14 @@ async function retryParse(id){
 }
 
 async function uploadFile(){
+  if(window.uploadInProgress){showToast('已有文件正在上传，请稍候','warning');return}
   const file=document.getElementById('fileInput').files[0];if(!file)return;
+  window.uploadInProgress=true;
   document.getElementById('uploadStatus').innerHTML='正在上传并创建解析任务...';
-  const form=new FormData();form.append('file',file);
-  const r=await api('/document/upload',{method:'POST',body:form});
-  const d=await r.json();
-  document.getElementById('uploadStatus').innerHTML='';
-  showToast(`上传成功: ${d.document_name}，已进入解析队列`);
-  loadDocuments();loadDashboard();pollDocument(d.document_id);
+  const form=new FormData();form.append('file',file);form.append('project_id',document.getElementById('uploadProject').value||'');
+  try{const r=await api('/document/upload',{method:'POST',body:form});const d=await r.json();document.getElementById('uploadStatus').innerHTML='';showToast(`上传成功: ${d.document_name}，已进入解析队列`);document.getElementById('fileInput').value='';loadDocuments();loadDashboard();pollDocument(d.document_id)}
+  catch(e){document.getElementById('uploadStatus').innerHTML='';showToast('上传失败: '+e.message,'error')}
+  finally{window.uploadInProgress=false}
 }
 async function pollDocument(id){
   const deadline=Date.now()+10*60*1000;
@@ -525,11 +551,13 @@ async function activateModelAdmin(id){await api('/api/models/activate',{method:'
 async function deleteModelConfig(id){if(!confirm('确定删除模型配置？'))return;try{await api('/api/models/'+id,{method:'DELETE'});showToast('模型已删除');loadModelAdmin()}catch(e){showToast(e.message,'error')}}
 
 async function searchDocs(){
-  const q=document.getElementById('searchInput').value.trim();if(!q)return;
-  try{const r=await api('/rag/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,top_k:10})});const d=await r.json();
+  const q=document.getElementById('searchInput').value.trim();if(!q){loadSearchPreview();return}
+  try{const documentId=document.getElementById('searchDocument').value;const r=await api('/rag/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,top_k:10,document_ids:documentId?[documentId]:null})});const d=await r.json();
     document.getElementById('searchResults').innerHTML=d.results.length?d.results.map(r=>`<div class="result"><div class="meta"><span>📄 ${r.document_name} P${r.page_number}</span><span style="color:var(--primary)">${r.score}</span></div><div>${r.content}</div></div>`).join(''):'<div style="text-align:center;padding:40px;color:var(--text-secondary)">未找到结果</div>';
-  }catch(e){}
+  }catch(e){showToast('搜索失败: '+e.message,'error')}
 }
+
+async function loadSearchPreview(){try{const id=document.getElementById('searchDocument').value;const r=await api('/rag/search/preview?limit=30'+(id?'&document_id='+encodeURIComponent(id):''));const d=await r.json();const sel=document.getElementById('searchDocument');const selected=sel.value;sel.innerHTML='<option value="">全部文档</option>'+d.documents.map(x=>`<option value="${x.id}">${escHtml(x.name)} (${x.chunks}块)</option>`).join('');sel.value=selected;document.getElementById('searchResults').innerHTML=d.results.length?d.results.map(x=>`<div class="result"><div class="meta"><span>📄 ${escHtml(x.document_name)} P${x.page_number}</span><span>${x.heading?escHtml(x.heading):'内容预览'}</span></div><div>${escHtml(x.content)}</div></div>`).join(''):'<div class="card" style="color:var(--text-secondary)">暂无已入库内容</div>'}catch(e){showToast('预览加载失败: '+e.message,'error')}}
 
 async function loadSessionHistory(){
   const sid=document.getElementById('sessionSearchInput').value.trim();if(!sid)return;
@@ -537,6 +565,23 @@ async function loadSessionHistory(){
     document.getElementById('sessionHistory').innerHTML=history.length?history.map(h=>`<div class="card" style="padding:12px"><div style="font-weight:500;margin-bottom:4px">${h.role==='user'?'👤 用户':'🤖 助手'}</div><div style="font-size:13px;color:var(--text-secondary)">${escHtml(h.content.substring(0,500))}</div></div>`).join(''):'<div style="text-align:center;padding:40px;color:var(--text-secondary)">无记录</div>';
   }catch(e){showToast('会话查询失败: '+e.message,'error')}
 }
+
+async function loadSessionList(){try{const r=await api('/admin/conversations?page_size=50');const d=await r.json();document.getElementById('sessionListPreview').innerHTML=d.items.length?d.items.map(s=>`<div class="card" style="padding:12px;cursor:pointer" onclick="selectSession('${s.session_id}')"><div style="font-weight:600">${escHtml(s.title||'未命名会话')}</div><div style="font-size:11px;color:var(--text-secondary);margin:5px 0">${escHtml(s.username)} · ${s.message_count}条 · ${(s.updated_at||'').replace('T',' ').substring(0,19)}</div><div style="font-size:12px;color:var(--text-secondary)">${escHtml(s.last_message||'')}</div><div style="font-size:10px;color:var(--text-secondary);margin-top:5px">${s.session_id}</div></div>`).join(''):'<div class="card" style="color:var(--text-secondary)">暂无会话</div>'}catch(e){showToast('会话列表加载失败: '+e.message,'error')}}
+function selectSession(id){document.getElementById('sessionSearchInput').value=id;loadSessionHistory()}
+
+let projects=[],currentProjectId='';
+async function loadProjects(){try{const r=await api('/projects');projects=await r.json();document.getElementById('projectList').innerHTML=projects.length?projects.map(p=>`<div class="card" style="cursor:pointer;padding:10px;margin-bottom:8px" onclick="selectProject('${p.id}')"><b>${p.workspace_mode==='local'?'📂':'🗂️'} ${escHtml(p.name)}</b><div style="font-size:11px;color:var(--text-secondary)">${p.workspace_mode==='local'?escHtml(p.local_path):p.document_count+' 个知识文档'}</div></div>`).join(''):'<span style="color:var(--text-secondary)">暂无项目</span>';const select=document.getElementById('uploadProject');if(select)select.innerHTML='<option value="">公共知识库</option>'+projects.map(p=>`<option value="${p.id}">${escHtml(p.name)}</option>`).join('')}catch(e){showToast('项目加载失败: '+e.message,'error')}}
+async function createProject(){const name=prompt('项目名称');if(!name)return;const r=await api('/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});const p=await r.json();await loadProjects();selectProject(p.id)}
+async function mountLocalProject(){const local_path=prompt('输入本地项目绝对路径，例如 G:\\Projects\\firmware');if(!local_path)return;const name=prompt('项目显示名称（留空使用目录名）','')||'';try{const r=await api('/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,local_path})});const p=await r.json();await loadProjects();selectProject(p.id);showToast('本地项目已挂载')}catch(e){showToast('挂载失败: '+e.message,'error')}}
+async function selectProject(id){currentProjectId=id;const r=await api('/projects/'+id);const p=await r.json();document.getElementById('projectEmpty').style.display='none';document.getElementById('projectEditor').style.display='block';document.getElementById('projectLocalPath').textContent=p.workspace_mode==='local'?'本地根目录：'+p.local_path:'系统托管工作区';document.getElementById('projectName').value=p.name;document.getElementById('projectDescription').value=p.description||'';document.getElementById('projectInstructions').value=p.instructions||'';const rr=await api('/admin/roles');const roles=(await rr.json()).roles;const role=document.getElementById('projectRole');role.innerHTML='<option value="">默认角色</option>'+roles.map(x=>`<option value="${x.role_key}">${escHtml(x.name)}</option>`).join('');role.value=(p.settings||{}).role||'';document.getElementById('projectAgentResult').innerHTML='';loadProjectFiles()}
+async function saveProject(){if(!currentProjectId)return;await api('/projects/'+currentProjectId,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('projectName').value,description:document.getElementById('projectDescription').value,instructions:document.getElementById('projectInstructions').value,settings:{role:document.getElementById('projectRole').value}})});showToast('项目已保存');loadProjects()}
+async function archiveProject(){if(!currentProjectId||!confirm('归档该项目？工作区文件会保留。'))return;await api('/projects/'+currentProjectId,{method:'DELETE'});currentProjectId='';document.getElementById('projectEditor').style.display='none';document.getElementById('projectEmpty').style.display='block';loadProjects()}
+async function loadProjectFiles(){const r=await api('/projects/'+currentProjectId+'/files');const d=await r.json();const rows=d.items||d;document.getElementById('projectFiles').innerHTML=(d.truncated?'<div style="color:var(--warning)">文件较多，仅展示前5000项</div>':'')+(rows.filter(x=>x.type==='file').map(x=>`<div style="padding:4px"><input class="project-context-file" type="checkbox" value="${escHtml(x.path)}"> <span style="cursor:pointer" data-path="${escHtml(x.path)}" onclick="document.getElementById('projectFilePath').value=this.dataset.path;openProjectFile()">📄 ${escHtml(x.path)}</span> <span style="color:var(--text-secondary)">${x.size} B</span></div>`).join('')||'暂无文件')}
+async function openProjectFile(){const path=document.getElementById('projectFilePath').value.trim();if(!path||!currentProjectId)return;try{const r=await api('/projects/'+currentProjectId+'/file?path='+encodeURIComponent(path));const d=await r.json();document.getElementById('projectFileContent').value=d.content}catch(e){if(e.message.includes('不存在'))document.getElementById('projectFileContent').value='';else showToast(e.message,'error')}}
+async function saveProjectFile(){const path=document.getElementById('projectFilePath').value.trim();if(!path||!currentProjectId){showToast('请输入文件路径','warning');return}await api('/projects/'+currentProjectId+'/file?path='+encodeURIComponent(path),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:document.getElementById('projectFileContent').value})});showToast('文件已保存');loadProjectFiles()}
+let pendingProjectChanges=[];
+async function proposeProjectChanges(){const prompt=document.getElementById('projectAgentPrompt').value.trim();if(!prompt||!currentProjectId)return;const paths=[...document.querySelectorAll('.project-context-file:checked')].map(x=>x.value);const box=document.getElementById('projectAgentResult');box.innerHTML='<div class="loading">正在扫描项目并分析相关文件...</div>';try{const r=await api('/projects/'+currentProjectId+'/agent/propose',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,paths,role:document.getElementById('projectRole').value||null})});const d=await r.json();pendingProjectChanges=d.files||[];box.innerHTML=`<div class="card"><b>分析结果</b><div style="font-size:11px;color:var(--text-secondary);margin-top:6px">本次上下文：${(d.context_paths||[]).map(escHtml).join('、')||'项目文件清单'}</div><div style="white-space:pre-wrap;margin:8px 0">${escHtml(d.summary||'')}</div>${pendingProjectChanges.length?`<div>拟修改 ${pendingProjectChanges.map(x=>'<code>'+escHtml(x.path)+'</code>').join('、')}</div><button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="applyProjectChanges()">审核通过并应用 ${pendingProjectChanges.length} 个文件</button>`:'<div style="color:var(--text-secondary)">没有文件修改建议</div>'}</div>`}catch(e){box.innerHTML='';showToast('项目代理失败: '+e.message,'error')}}
+async function applyProjectChanges(){if(!pendingProjectChanges.length||!confirm('确认应用这些文件修改？'))return;await api('/projects/'+currentProjectId+'/agent/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:pendingProjectChanges})});showToast('多文件修改已应用');pendingProjectChanges=[];document.getElementById('projectAgentResult').innerHTML='';loadProjectFiles()}
 
 async function exportSession(){
   const sid=document.getElementById('sessionSearchInput').value.trim();if(!sid){showToast('请输入会话ID','warning');return}
@@ -553,7 +598,7 @@ document.getElementById('uploadZone').addEventListener('dragleave',e=>{e.target.
 document.getElementById('uploadZone').addEventListener('drop',e=>{e.preventDefault();e.target.style.borderColor='';document.getElementById('fileInput').files=e.dataTransfer.files;uploadFile()});
 document.getElementById('fileInput').addEventListener('change',uploadFile);
 
-loadDashboard();setInterval(loadDashboard,30000);
+loadDashboard();loadProjects();setInterval(loadDashboard,30000);
 
 async function loadRoleEditList(){
   try{

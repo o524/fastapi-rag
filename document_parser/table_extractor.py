@@ -10,21 +10,22 @@ def extract_tables_with_pdfplumber(
         if page_number >= len(pdf.pages):
             return tables
         page = pdf.pages[page_number]
-        raw_tables = page.find_tables()
-        for raw_table in raw_tables:
-            rows = [[_clean_cell(cell) for cell in row] for row in raw_table.extract()]
-            if not rows or _is_empty_table(rows):
-                continue
-            bbox = _table_bbox(raw_table.bbox, page_width, page_height)
-            markdown = _enhanced_markdown(rows)
-            tables.append(
-                TableBlock(
-                    page_index=page_number,
-                    bbox=bbox,
-                    rows=rows,
-                    markdown=markdown,
-                )
-            )
+        return extract_tables_from_page(page, page_number, page_width, page_height)
+
+
+def extract_tables_from_page(page, page_number: int, page_width: float, page_height: float) -> list[TableBlock]:
+    """Extract from an already-open pdfplumber page (critical for large PDFs)."""
+    tables: list[TableBlock] = []
+    for raw_table in page.find_tables():
+        rows = [[_clean_cell(cell) for cell in row] for row in raw_table.extract()]
+        if not rows or _is_empty_table(rows):
+            continue
+        tables.append(TableBlock(
+            page_index=page_number,
+            bbox=_table_bbox(raw_table.bbox, page_width, page_height),
+            rows=rows,
+            markdown=_enhanced_markdown(rows),
+        ))
     return tables
 
 

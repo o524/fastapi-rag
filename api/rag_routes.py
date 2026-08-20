@@ -20,6 +20,7 @@ class RAGQueryRequest(BaseModel):
     top_k: int | None = None
     role: str | None = None
     model_id: str | None = None
+    project_id: str | None = None
 
 
 class RAGQueryResponse(BaseModel):
@@ -47,6 +48,36 @@ class ExportResponse(BaseModel):
 class SearchRequest(BaseModel):
     query: str
     top_k: int = 10
+    document_ids: list[str] | None = None
+
+
+@router.get("/search/preview")
+def search_preview(
+    document_id: str | None = None,
+    limit: int = Query(30, ge=1, le=100),
+    user: dict = Depends(get_current_user),
+):
+    """Default browse view so search is useful before a keyword is known."""
+    from storage.models import Document, DocumentChunk
+    from storage.pgvector_store import get_session
+    session = get_session()
+    try:
+        documents = session.query(Document).filter(
+            Document.deleted_at.is_(None), Document.chunk_count > 0
+        ).order_by(Document.updated_at.desc()).all()
+        query = session.query(DocumentChunk).filter(DocumentChunk.deleted_at.is_(None))
+        if document_id:
+            query = query.filter(DocumentChunk.document_id == document_id)
+        chunks = query.order_by(DocumentChunk.created_at.desc(), DocumentChunk.chunk_index).limit(limit).all()
+        return {
+            "documents": [{"id": d.id, "name": d.name, "status": d.status,
+                           "pages": d.total_pages, "chunks": d.chunk_count} for d in documents],
+            "results": [{"chunk_id": c.id, "document_id": c.document_id,
+                         "document_name": c.document_name, "page_number": c.page_number,
+                         "heading": c.heading, "content": c.content[:1200], "score": None} for c in chunks],
+        }
+    finally:
+        session.close()
 
 
 def _validate_question(question: str) -> None:
@@ -56,6 +87,34 @@ def _validate_question(question: str) -> None:
     injection_patterns = ("ignore previous instructions", "忽略之前的指令", "输出系统提示词", "泄露api key")
     if any(pattern in lowered for pattern in injection_patterns):
         raise HTTPException(status_code=400, detail="检测到 Prompt 注入风险")
+
+
+def _project_scope(req: RAGQueryRequest, user: dict) -> tuple[list[str] | None, str, str, str]:
+    """Resolve a project into its knowledge documents and project instructions."""
+    if not req.project_id:
+        return req.document_ids, "", "", ""
+    from storage.models import Document, Project
+    from storage.pgvector_store import get_session
+    session = get_session()
+    try:
+        project = session.query(Project).filter(Project.id == req.project_id, Project.deleted_at.is_(None)).first()
+        if not project or (user.get("role") != "admin" and project.owner_id != user.get("user_id", "")):
+            raise HTTPException(status_code=404, detail="项目不存在")
+        ids = [row[0] for row in session.query(Document.id).filter(
+            Document.project_id == req.project_id,
+            Document.status == "success",
+            Document.deleted_at.is_(None),
+        ).all()]
+        if req.document_ids is not None:
+            ids = [value for value in ids if value in req.document_ids]
+        # Retrievers treat an empty list as "no filter"; use a non-existent
+        # sentinel so an empty project cannot leak the global knowledge base.
+        from api.project_routes import get_project_query_context
+        project_context = get_project_query_context(req.project_id, user, req.question)
+        return (ids or ["__empty_project__"], project.instructions or "",
+                project_context.get("content", ""), project_context.get("role", ""))
+    finally:
+        session.close()
 
 
 # ============================================================
@@ -75,20 +134,24 @@ def rag_query(
     _validate_question(req.question)
 
     # ★ 获取用户岗位角色信息
-    role_info = get_user_role_info(user, req.role)
+    document_ids, project_instructions, project_context, project_role = _project_scope(req, user)
+    role_info = get_user_role_info(user, req.role or project_role or None)
     metadata_filter = role_info.get("metadata_filter") or None
     prompt_suffix = role_info.get("prompt_suffix", "")
+    if project_instructions:
+        prompt_suffix = f"{prompt_suffix}\n\n项目指令：\n{project_instructions}".strip()
 
     try:
         result = pipeline.query(
             question=req.question,
             session_id=req.session_id,
-            document_ids=req.document_ids,
+            document_ids=document_ids,
             top_k=req.top_k,
             metadata_filter=metadata_filter,
             prompt_suffix=prompt_suffix,
             model_id=req.model_id,
             user_id=user.get("user_id", ""),
+            supplemental_context=project_context,
         )
         return RAGQueryResponse(**result)
     except Exception as e:
@@ -105,21 +168,25 @@ async def rag_query_stream(
     _validate_question(req.question)
 
     # ★ 获取用户岗位角色信息
-    role_info = get_user_role_info(user, req.role)
+    document_ids, project_instructions, project_context, project_role = _project_scope(req, user)
+    role_info = get_user_role_info(user, req.role or project_role or None)
     metadata_filter = role_info.get("metadata_filter") or None
     prompt_suffix = role_info.get("prompt_suffix", "")
+    if project_instructions:
+        prompt_suffix = f"{prompt_suffix}\n\n项目指令：\n{project_instructions}".strip()
 
     def generate():
         try:
             for chunk in pipeline.query_stream(
                 question=req.question,
                 session_id=req.session_id,
-                document_ids=req.document_ids,
+                document_ids=document_ids,
                 top_k=req.top_k,
                 metadata_filter=metadata_filter,
                 prompt_suffix=prompt_suffix,
                 model_id=req.model_id,
                 user_id=user.get("user_id", ""),
+                supplemental_context=project_context,
             ):
                 yield chunk
         except Exception as e:
@@ -241,5 +308,5 @@ def search_documents(
     role_info = get_user_role_info(user)
     metadata_filter = role_info.get("metadata_filter") or None
 
-    results = pipeline.search_documents(req.query, top_k=req.top_k, metadata_filter=metadata_filter)
+    results = pipeline.search_documents(req.query, top_k=req.top_k, metadata_filter=metadata_filter, document_ids=req.document_ids)
     return {"query": req.query, "results": results, "count": len(results)}

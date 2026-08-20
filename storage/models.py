@@ -9,6 +9,19 @@ class Base(DeclarativeBase):
     pass
 
 
+class Project(Base):
+    __tablename__ = "projects"
+    id = Column(String(64), primary_key=True, default=lambda: uuid.uuid4().hex)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, default="")
+    instructions = Column(Text, default="")
+    owner_id = Column(String(64), nullable=False, index=True)
+    settings = Column(JSONB, default=dict)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, index=True)
+
+
 class User(Base):
     """
     用户模型 — 支持特异性研发岗位角色
@@ -74,6 +87,7 @@ class Conversation(Base):
     id = Column(String(64), primary_key=True, default=lambda: uuid.uuid4().hex)
     session_id = Column(String(64), nullable=False, index=True)
     user_id = Column(String(64), default="", index=True)
+    project_id = Column(String(64), default="", index=True)
     role = Column(String(16), nullable=False)
     content = Column(Text, nullable=False)
     turn_index = Column(Integer, nullable=False)
@@ -110,6 +124,7 @@ class Document(Base):
     version = Column(Integer, default=1)
     meta_tags = Column("metadata", JSONB, default=dict)
     uploaded_by = Column(String(64), default="")
+    project_id = Column(String(64), default="", index=True)
     created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
     deleted_at = Column(DateTime, nullable=True, index=True)

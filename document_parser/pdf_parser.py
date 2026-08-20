@@ -1,24 +1,39 @@
 import fitz
+import pdfplumber
 from document_parser.models import ParsedDocument, ParsedPage, TextBlock, TableBlock, BlockType
-from document_parser.table_extractor import extract_tables_with_pdfplumber
+from document_parser.table_extractor import extract_tables_with_pdfplumber, extract_tables_from_page
 from document_parser.reading_order import sort_by_reading_order, interleave_blocks_and_tables
 from document_parser.cleaner import clean_text, is_header_or_footer, is_noise
 
 
-def parse_pdf(pdf_path: str) -> ParsedDocument:
+def parse_pdf(pdf_path: str, extract_tables: bool = True) -> ParsedDocument:
     doc = fitz.open(pdf_path)
     pages: list[ParsedPage] = []
-    for page_num in range(len(doc)):
-        page = doc[page_num]
-        page_rect = page.rect
-        parsed_page = _parse_single_page(
-            pdf_path=pdf_path,
-            page_num=page_num,
-            page_width=page_rect.width,
-            page_height=page_rect.height,
-        )
-        pages.append(parsed_page)
-    doc.close()
+    try:
+        # Reuse both handles. The old implementation reopened the complete PDF
+        # twice per page and made large manuals time out at the extracting stage.
+        plumber_context = pdfplumber.open(pdf_path) if extract_tables else None
+        try:
+            plumber_doc = plumber_context
+            for page_num in range(len(doc)):
+                page = doc[page_num]
+                page_rect = page.rect
+                text_blocks = _extract_text_blocks_from_page(page, page_num, page_rect.height)
+                tables = extract_tables_from_page(plumber_doc.pages[page_num], page_num, page_rect.width, page_rect.height) if plumber_doc else []
+                text_blocks = sort_by_reading_order(_remove_table_overlap_text(text_blocks, tables), page_rect.width)
+                pages.append(ParsedPage(
+                    page_number=page_num + 1,
+                    width=page_rect.width,
+                    height=page_rect.height,
+                    text_blocks=text_blocks,
+                    tables=tables,
+                    raw_text="\n".join(block.text for block in text_blocks),
+                ))
+        finally:
+            if plumber_context:
+                plumber_context.close()
+    finally:
+        doc.close()
     return ParsedDocument(
         file_path=pdf_path,
         total_pages=len(pages),
@@ -50,9 +65,15 @@ def _extract_text_blocks_with_pymupdf(
 ) -> list[TextBlock]:
     doc = fitz.open(pdf_path)
     page = doc[page_num]
+    try:
+        return _extract_text_blocks_from_page(page, page_num, page_height)
+    finally:
+        doc.close()
+
+
+def _extract_text_blocks_from_page(page, page_num: int, page_height: float) -> list[TextBlock]:
     blocks: list[TextBlock] = []
     dict_data = page.get_text("dict")
-    doc.close()
     for block in dict_data.get("blocks", []):
         if block.get("type") == 0:
             for line in block.get("lines", []):

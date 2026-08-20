@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, or_
 from sqlalchemy.orm import sessionmaker, Session
 from storage.models import Base, DocumentChunk, Document
 import config
@@ -21,6 +21,7 @@ def _get_engine():
             max_overflow=20,
             pool_pre_ping=True,
             pool_recycle=3600,
+            connect_args={"options": "-c idle_in_transaction_session_timeout=60000 -c lock_timeout=10000"},
         )
     return _engine
 
@@ -57,6 +58,7 @@ def _apply_compat_migrations(engine) -> None:
         "ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
         "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()",
         "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id VARCHAR(64) DEFAULT ''",
+        "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS project_id VARCHAR(64) DEFAULT ''",
         "ALTER TABLE message_versions ADD COLUMN IF NOT EXISTS user_id VARCHAR(64) DEFAULT ''",
         "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_traceback TEXT DEFAULT ''",
@@ -64,6 +66,7 @@ def _apply_compat_migrations(engine) -> None:
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_quality VARCHAR(32) DEFAULT 'unknown'",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS project_id VARCHAR(64) DEFAULT ''",
         "ALTER TABLE role_settings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
         "UPDATE role_settings SET is_active=TRUE, deleted_at=NULL WHERE role_key IN ('admin','user')",
     ]
@@ -205,12 +208,24 @@ def vector_search(
         if document_ids:
             query = query.filter(DocumentChunk.document_id.in_(document_ids))
         if metadata_filter:
-            query = query.filter(DocumentChunk.meta_tags.contains(metadata_filter))
+            # Empty metadata means "shared/unclassified", not "invisible".
+            query = query.filter(or_(
+                DocumentChunk.meta_tags.contains(metadata_filter),
+                DocumentChunk.meta_tags == {},
+            ))
         query = query.filter(DocumentChunk.deleted_at.is_(None))
-        query = query.order_by("distance").limit(top_k)
+        # Fetch a wider pool because manuals often repeat the same running
+        # header on every page. Deduplicate below before applying TopK.
+        query = query.order_by("distance").limit(min(500, max(top_k * 20, top_k)))
         results = query.all()
-        return [
-            {
+        output = []
+        seen_content: set[str] = set()
+        for r in results:
+            normalized = " ".join(r.DocumentChunk.content.split()).casefold()
+            if normalized in seen_content:
+                continue
+            seen_content.add(normalized)
+            output.append({
                 "chunk_id": r.DocumentChunk.id,
                 "document_id": r.DocumentChunk.document_id,
                 "content": r.DocumentChunk.content,
@@ -219,9 +234,10 @@ def vector_search(
                 "heading": r.DocumentChunk.heading,
                 "has_table": bool(r.DocumentChunk.has_table),
                 "score": round(1 - r.distance, 4) if r.distance else 0,
-            }
-            for r in results
-        ]
+            })
+            if len(output) >= top_k:
+                break
+        return output
     finally:
         session.close()
 
@@ -349,7 +365,8 @@ def search_chunks(query: str, top_k: int = 10) -> list[dict]:
 
 
 def search_chunks_with_filter(
-    query: str, top_k: int = 10, metadata_filter: dict | None = None
+    query: str, top_k: int = 10, metadata_filter: dict | None = None,
+    document_ids: list[str] | None = None,
 ) -> list[dict]:
     """
     带元数据过滤的全文搜索 — 用于岗位角色知识隔离
@@ -363,6 +380,9 @@ def search_chunks_with_filter(
     try:
         ts_query = query.strip()
         params = {"query": ts_query, "raw_query": query, "limit": top_k}
+        document_clause = " AND document_id = ANY(:document_ids)" if document_ids else ""
+        if document_ids:
+            params["document_ids"] = document_ids
 
         if metadata_filter:
             import json as _json
@@ -373,18 +393,20 @@ def search_chunks_with_filter(
                 FROM document_chunks
                 WHERE (to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
                        OR content ILIKE '%' || :raw_query || '%')
-                  AND metadata @> CAST(:filter_json AS jsonb)
+                  AND (metadata @> CAST(:filter_json AS jsonb) OR metadata = '{{}}'::jsonb)
+                  {document_clause}
                 ORDER BY rank DESC NULLS LAST
                 LIMIT :limit
             """)
             params["filter_json"] = filter_json
         else:
-            sql = text("""
+            sql = text(f"""
                 SELECT id, document_id, content, document_name, page_number, heading, has_table,
                        ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
                 FROM document_chunks
-                WHERE to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
-                   OR content ILIKE '%' || :raw_query || '%'
+                WHERE (to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+                   OR content ILIKE '%' || :raw_query || '%')
+                  {document_clause}
                 ORDER BY rank DESC NULLS LAST
                 LIMIT :limit
             """)

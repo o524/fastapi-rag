@@ -10,31 +10,32 @@ def reload_default_client() -> None:
 
 
 def _get_client(model_id: str | None = None):
-    if model_id:
-        try:
-            from backend.core.model_router import get_router
-            router = get_router()
-            c = router.get_client(model_id)
-            if c:
-                return c
+    try:
+        from backend.core.model_router import get_router
+        router = get_router()
+        router.reload()
+        c = router.get_client(model_id)
+        if c:
+            return c
+        if model_id:
             raise RuntimeError("所选模型尚未配置 API Key 或 Base URL，请在管理端完成配置")
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"所选模型加载失败: {exc}") from exc
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f"模型配置加载失败: {exc}") from exc
     return client
 
 
 def _get_model_name(model_id: str | None = None) -> str:
-    if model_id:
-        try:
-            from backend.core.model_router import get_router
-            router = get_router()
-            cfg = router.get_config(model_id)
-            if cfg:
-                return cfg.model
-        except Exception:
-            pass
+    try:
+        from backend.core.model_router import get_router
+        router = get_router()
+        router.reload()
+        cfg = router.get_config(model_id)
+        if cfg:
+            return cfg.model
+    except Exception:
+        pass
     return config.OPENAI_MODEL
 
 

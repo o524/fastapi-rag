@@ -4,12 +4,13 @@ from document_parser.pdf_parser import parse_pdf
 
 
 class DocumentParserPipeline:
-    def __init__(self, chunk_size: int = 500, chunk_overlap: int = 50):
+    def __init__(self, chunk_size: int = 500, chunk_overlap: int = 50, extract_tables: bool = True):
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
+        self.extract_tables = extract_tables
 
     def process(self, pdf_path: str) -> ParsedDocument:
-        return parse_pdf(pdf_path)
+        return parse_pdf(pdf_path, extract_tables=self.extract_tables)
 
     def to_chunks(self, doc: ParsedDocument) -> list[dict]:
         chunks: list[dict] = []

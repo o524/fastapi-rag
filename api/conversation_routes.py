@@ -29,7 +29,10 @@ def admin_list_conversations(
         if username:
             user_ids = session.query(User.id).filter(User.username.ilike(f"%{username}%"))
             query = query.filter(Conversation.user_id.in_(user_ids))
-        session_ids = [row[0] for row in query.with_entities(Conversation.session_id).distinct().order_by(Conversation.session_id).offset((page - 1) * page_size).limit(page_size).all()]
+        session_rows = query.with_entities(
+            Conversation.session_id, __import__('sqlalchemy').func.max(Conversation.updated_at).label("last_at")
+        ).group_by(Conversation.session_id).order_by(__import__('sqlalchemy').func.max(Conversation.updated_at).desc()).offset((page - 1) * page_size).limit(page_size).all()
+        session_ids = [row[0] for row in session_rows]
         total = query.with_entities(Conversation.session_id).distinct().count()
         items = []
         for sid in session_ids:
@@ -40,6 +43,8 @@ def admin_list_conversations(
                 "message_count": len(messages),
                 "history": [{"id": m.id, "role": m.role, "content": m.content, "turn_index": m.turn_index} for m in messages],
                 "updated_at": messages[-1].updated_at.isoformat() if messages and messages[-1].updated_at else None,
+                "title": next((m.content[:80] for m in messages if m.role == "user"), "未命名会话"),
+                "last_message": messages[-1].content[:160] if messages else "",
             })
         return {"items": items, "total": total, "page": page, "page_size": page_size}
     finally:

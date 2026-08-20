@@ -40,12 +40,12 @@ def hybrid_retrieve_with_diagnostics(
     diagnostics["threshold_used"] = relaxed_threshold
     try:
         if metadata_filter:
-            keyword_results = search_chunks_with_filter(query, top_k=top_k * 2, metadata_filter=metadata_filter)
+            keyword_results = search_chunks_with_filter(query, top_k=top_k * 2, metadata_filter=metadata_filter, document_ids=document_ids)
             # all 条件无结果时降级为角色条件 any，不取消角色隔离。
             if not keyword_results and len(metadata_filter) > 1:
                 candidates = []
                 for key, value in metadata_filter.items():
-                    candidates.extend(search_chunks_with_filter(query, top_k=top_k, metadata_filter={key: value}))
+                    candidates.extend(search_chunks_with_filter(query, top_k=top_k, metadata_filter={key: value}, document_ids=document_ids))
                 keyword_results = _deduplicate(candidates)
                 diagnostics["metadata_mode"] = "any"
         else:

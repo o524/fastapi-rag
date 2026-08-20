@@ -1,4 +1,5 @@
 import traceback
+import fitz
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
@@ -39,21 +40,34 @@ def parse_document_task(self, document_id: str, parse_config: dict) -> dict:
 
         chunk_size = int(parse_config.get("chunk_size", 500))
         overlap = int(parse_config.get("chunk_overlap", 50))
-        quality = "degraded" if (parse_config.get("use_ocr") or parse_config.get("use_vlm")) else "standard"
-        parser = DocumentParserPipeline(chunk_size=chunk_size, chunk_overlap=overlap)
+        page_count = 0
+        with fitz.open(document.file_path) as pdf_info:
+            page_count = len(pdf_info)
+        extract_tables = parse_config.get("extract_tables")
+        if extract_tables is None:
+            # pdfplumber table detection is intentionally disabled for very
+            # large manuals; 2,000+ pages would otherwise exceed task limits.
+            extract_tables = page_count <= 500
+        quality = "degraded" if (parse_config.get("use_ocr") or parse_config.get("use_vlm") or not extract_tables) else "standard"
+        parser = DocumentParserPipeline(chunk_size=chunk_size, chunk_overlap=overlap, extract_tables=extract_tables)
         try:
             parsed = parser.process(document.file_path)
         except Exception:
             # 当前基础解析器即 PyMuPDF；高级 OCR/VLM 接入失败时明确标记降级。
             if not parse_config.get("allow_fallback", True):
                 raise
-            fallback = DocumentParserPipeline(chunk_size=chunk_size, chunk_overlap=0)
+            fallback = DocumentParserPipeline(chunk_size=chunk_size, chunk_overlap=0, extract_tables=False)
             parsed = fallback.process(document.file_path)
             parser, quality = fallback, "degraded"
 
         chunks = parser.to_chunks(parsed)
         job.stage, job.progress = "embedding", 55
         job.checkpoint = {"extraction_complete": True, "chunk_count": len(chunks)}
+        # Publish extraction results immediately. Large manuals may spend
+        # minutes embedding; showing 0 pages/0 chunks incorrectly looked stuck.
+        document.total_pages = parsed.total_pages
+        document.chunk_count = len(chunks)
+        document.parse_quality = quality
         session.commit()
 
         embeddings = get_embeddings_batch([item["content"] for item in chunks])

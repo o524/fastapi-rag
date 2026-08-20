@@ -3,6 +3,7 @@ import json
 import logging
 import traceback
 import uuid
+import threading
 from contextvars import ContextVar
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ from api.auth_routes import get_current_user, require_admin
 from api.role_routes import router as role_router
 from api.conversation_routes import router as conversation_router
 from api.integrity_routes import router as integrity_router
+from api.project_routes import router as project_router
 import config
 
 logging.basicConfig(
@@ -84,6 +86,12 @@ async def lifespan(app: FastAPI):
         finally:
             session.close()
         logger.info("数据库初始化成功")
+        from api.document_routes import recover_orphaned_documents_locally
+        threading.Thread(
+            target=recover_orphaned_documents_locally,
+            name="document-recovery",
+            daemon=True,
+        ).start()
     except Exception as e:
         logger.warning(f"数据库未连接，问答/文档功能暂不可用: {e}")
         logger.warning("请先启动 PGVector 和 Redis: docker compose up -d db redis")
@@ -171,6 +179,8 @@ async def activate_model(request: Request, user: dict = Depends(get_current_user
     body = await request.json()
     model_id = body.get("id", "")
     configs = _load_model_configs()
+    if not any(c.get("id") == model_id for c in configs):
+        return JSONResponse(status_code=404, content={"error": "模型不存在"})
     for c in configs:
         c["is_active"] = c["id"] == model_id
     _save_model_configs(configs)
@@ -280,6 +290,7 @@ app.include_router(admin_router)
 app.include_router(auth_router)
 app.include_router(conversation_router)
 app.include_router(integrity_router)
+app.include_router(project_router)
 
 if static_dir.exists():
     app.mount("/ui", StaticFiles(directory=str(static_dir), html=True), name="static")

@@ -87,6 +87,7 @@ class RAGPipeline:
         prompt_suffix: str = "",
         model_id: str | None = None,
         user_id: str = "",
+        supplemental_context: str = "",
     ) -> dict:
         """
         核心问答接口 — 支持岗位角色动态过滤
@@ -111,6 +112,8 @@ class RAGPipeline:
         )
 
         context_text = ContextManager.assemble_context(retrieved)
+        if supplemental_context.strip():
+            context_text = ("本地项目源码上下文：\n" + supplemental_context + "\n\n" + context_text).strip()
         history = context_mgr.get_history()
 
         # ★ 核心：动态拼接岗位 Prompt 后缀
@@ -162,6 +165,7 @@ class RAGPipeline:
         prompt_suffix: str = "",
         model_id: str | None = None,
         user_id: str = "",
+        supplemental_context: str = "",
     ) -> Generator[str, None, None]:
         from storage.runtime_config import refresh_runtime_config
         refresh_runtime_config()
@@ -179,6 +183,8 @@ class RAGPipeline:
         )
 
         context_text = ContextManager.assemble_context(retrieved)
+        if supplemental_context.strip():
+            context_text = ("本地项目源码上下文：\n" + supplemental_context + "\n\n" + context_text).strip()
         history = context_mgr.get_history()
 
         context_mgr.add_turn("user", question)
@@ -236,9 +242,10 @@ class RAGPipeline:
         delete_document_chunks(document_id)
 
     def search_documents(
-        self, query: str, top_k: int = 10, metadata_filter: dict | None = None
+        self, query: str, top_k: int = 10, metadata_filter: dict | None = None,
+        document_ids: list[str] | None = None,
     ) -> list[dict]:
-        return search_chunks_with_filter(query, top_k=top_k, metadata_filter=metadata_filter)
+        return search_chunks_with_filter(query, top_k=top_k, metadata_filter=metadata_filter, document_ids=document_ids)
 
     @staticmethod
     def _detect_heading(chunk: dict, all_chunks: list[dict], idx: int) -> str:

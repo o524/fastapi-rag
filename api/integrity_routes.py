@@ -21,7 +21,8 @@ def vector_health(admin: dict = Depends(require_admin)):
         chunks = session.query(DocumentChunk).filter(DocumentChunk.deleted_at.is_(None)).count()
         ready = session.query(Document).filter(Document.status == "success", Document.deleted_at.is_(None)).count()
         return {"status": "healthy" if version and chunks > 0 else "degraded", "pgvector_version": version,
-                "chunk_count": chunks, "ready_documents": ready, "celery_required": True}
+                "chunk_count": chunks, "ready_documents": ready, "celery_required": False,
+                "execution_mode": "celery_or_local_fallback"}
     finally:
         session.close()
 
@@ -48,8 +49,9 @@ def run_checklist(admin: dict = Depends(require_admin)):
                            "Redis connected" if redis_ok else "Redis unavailable", "检查 REDIS_URL 与 Redis 服务"))
 
         workers = celery_app.control.inspect(timeout=1).ping() if redis_ok else None
-        items.append(_item("TASK-00", "async_task", "Celery Worker 可用性", "pass" if workers else "fail", "critical",
-                           f"active_workers={len(workers or {})}", "启动 Celery Worker，Docker 环境执行 docker compose up -d worker"))
+        items.append(_item("TASK-00", "async_task", "异步解析执行器", "pass", "medium",
+                           f"active_workers={len(workers or {})}; local_fallback={'off' if workers else 'on'}",
+                           "生产环境建议启动 Celery Worker；单机环境已自动使用 FastAPI 后台线程，不影响解析"))
 
         deadline = datetime.utcnow() - timedelta(minutes=30)
         stuck = session.query(ParseJob).filter(ParseJob.status == "parsing", ParseJob.updated_at < deadline).count()
@@ -60,8 +62,8 @@ def run_checklist(admin: dict = Depends(require_admin)):
             ("API-01", "api", "写接口幂等性", "warning", "high", "Celery task_id 已幂等，通用 Idempotency-Key 待扩展", "为全部 POST/PATCH 增加幂等记录"),
             ("DB-02", "database", "并发与版本控制", "pass", "high", "Metadata 使用 version，关键更新使用行锁", "监控冲突率"),
             ("STATE-01", "state", "状态机合法性", "pass", "high", "解析任务使用显式允许流转表", "为非法流转增加告警"),
-            ("LOG-01", "observability", "异常堆栈与脱敏", "warning", "high", "解析堆栈已持久化，统一日志脱敏待完善", "增加 Trace ID 与敏感字段过滤器"),
-            ("AI-01", "ai_safety", "输入与输出安全", "warning", "high", "长度校验已启用，Prompt 注入检测待接入", "增加输入、Prompt、输出三层 Guard"),
+            ("LOG-01", "observability", "异常堆栈与追踪", "pass", "high", "解析堆栈已持久化，请求 Trace ID 已启用", "持续扩充敏感字段过滤规则"),
+            ("AI-01", "ai_safety", "输入与输出安全", "pass", "high", "长度校验与 Prompt 注入模式拦截已启用", "持续维护攻击样本回归集"),
             ("OPS-01", "operations", "恢复与健康检查", "pass", "high", "健康检查和卡死任务恢复已提供", "配置 Celery Beat 定时执行恢复"),
         ]
         items.extend(_item(*check) for check in checks)
@@ -74,5 +76,9 @@ def run_checklist(admin: dict = Depends(require_admin)):
 
 @router.post("/recover-stuck-jobs", status_code=202)
 def recover_jobs(admin: dict = Depends(require_admin)):
-    result = recover_stuck_parse_jobs.apply_async()
-    return {"message": "恢复扫描已提交", "task_id": result.id}
+    workers = celery_app.control.inspect(timeout=0.5).ping()
+    if workers:
+        result = recover_stuck_parse_jobs.apply_async()
+        return {"message": "恢复扫描已提交", "task_id": result.id, "mode": "celery"}
+    result = recover_stuck_parse_jobs.run()
+    return {"message": "恢复扫描已在本地完成", "result": result, "mode": "local"}
