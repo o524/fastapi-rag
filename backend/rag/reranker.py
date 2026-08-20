@@ -22,7 +22,8 @@ class Reranker:
                 from sentence_transformers import CrossEncoder
                 self._model = CrossEncoder(self.model_name)
                 logger.info(f"Reranker 模型已加载: {self.model_name}")
-            except ImportError:
+            except Exception as exc:
+                logger.warning("Reranker unavailable; using RRF order: %s", exc)
                 logger.warning("sentence-transformers 未安装，Rerank 功能不可用")
                 self._model = False
 

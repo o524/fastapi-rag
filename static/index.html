@@ -227,6 +227,7 @@ let currentModel='';
 let currentProject=localStorage.getItem('rag-project')||'';
 let availableProjects=[];
 let pendingChatChanges=[];
+let lastProjectTask=localStorage.getItem('rag-last-project-task')||'';
 let availableModels=[];
 let activeRequest=null;
 let lastQuestion='';
@@ -490,7 +491,8 @@ async function askProjectDeveloper(q,aiMsg,bubble,msgs,sendBtn){
   if(!currentProject){bubble.innerHTML='<span style="color:var(--danger)">请先在顶部选择已挂载的本地项目。</span>';finishProjectRequest(sendBtn,msgs);return}
   try{
     const project=availableProjects.find(x=>x.id===currentProject);if(!project||project.workspace_mode!=='local')throw new Error('请选择通过“挂载本地项目”创建的项目');
-    const r=await api(`/projects/${currentProject}/agent/propose`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:q,paths:[],role:currentRole||null})});const d=await r.json();pendingChatChanges=d.files||[];
+    const actionOnly=/^(实施|执行|开始修改|应用修改|修复|继续)$/i.test(q.trim());const task=actionOnly&&lastProjectTask?`${lastProjectTask}\n\n用户现在要求：${q}`:q;if(!actionOnly){lastProjectTask=q;localStorage.setItem('rag-last-project-task',q)}
+    const r=await api(`/projects/${currentProject}/agent/propose`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:task,paths:[],role:currentRole||null})});const d=await r.json();pendingChatChanges=d.files||[];window.pendingChatApprovalId=d.approval_id||null;
     let html=renderMarkdown(d.summary||'分析完成。');html+=`<div style="font-size:11px;color:var(--text-secondary);margin-top:8px">已读取源码：${escapeHtml((d.context_paths||[]).join('、')||'未自动命中，请在任务中写明文件名或符号名')}</div>`;
     if(pendingChatChanges.length)html+=`<div style="margin-top:10px">拟修改：${pendingChatChanges.map(x=>'<code>'+escapeHtml(x.path)+'</code>').join('、')}</div><button class="btn-sm" style="margin-top:8px" onclick="applyChatProjectChanges(this)">确认并写入本地项目（${pendingChatChanges.length}个文件）</button>`;
     bubble.innerHTML=html;highlightCode(bubble);updateSessionTitle(q)
@@ -498,7 +500,7 @@ async function askProjectDeveloper(q,aiMsg,bubble,msgs,sendBtn){
   finishProjectRequest(sendBtn,msgs)
 }
 function finishProjectRequest(sendBtn,msgs){document.getElementById('questionInput').value='';sendBtn.disabled=false;sendBtn.textContent='发送';sendBtn.onclick=askQuestion;activeRequest=null;msgs.scrollTop=msgs.scrollHeight}
-async function applyChatProjectChanges(btn){if(!pendingChatChanges.length||!confirm('确认将这些修改写入本地项目目录？'))return;btn.disabled=true;try{const r=await api(`/projects/${currentProject}/agent/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:pendingChatChanges})});const d=await r.json();btn.textContent='已写入: '+d.paths.join('、');pendingChatChanges=[];showToast('本地项目文件已更新')}catch(e){btn.disabled=false;showToast('写入失败: '+e.message,'error')}}
+async function applyChatProjectChanges(btn){if(!pendingChatChanges.length||!window.pendingChatApprovalId||!confirm('确认将这些修改写入本地项目目录？'))return;btn.disabled=true;try{const r=await api(`/projects/${currentProject}/agent/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approval_id:window.pendingChatApprovalId,files:pendingChatChanges})});const d=await r.json();btn.textContent='已写入: '+d.paths.join('、');pendingChatChanges=[];window.pendingChatApprovalId=null;showToast('本地项目文件已更新')}catch(e){btn.disabled=false;showToast('写入失败: '+e.message,'error')}}
 async function clearCurrentContext(){if(!currentSession)return;if(!confirm('清除当前会话上下文？此操作不可撤销。'))return;await api('/rag/history/'+encodeURIComponent(currentSession),{method:'DELETE'});document.getElementById('chatMessages').innerHTML='';showToast('当前上下文已清除')}
 function stopGeneration(){if(activeRequest)activeRequest.abort()}
 function escapeHtml(text){const d=document.createElement('div');d.textContent=text||'';return d.innerHTML}

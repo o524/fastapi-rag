@@ -68,6 +68,7 @@ def _apply_compat_migrations(engine) -> None:
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
         "ALTER TABLE documents ADD COLUMN IF NOT EXISTS project_id VARCHAR(64) DEFAULT ''",
         "ALTER TABLE role_settings ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP",
+        "UPDATE document_chunks SET metadata='{\"visibility\":\"public\"}'::jsonb WHERE metadata IS NULL OR metadata='{}'::jsonb",
         "UPDATE role_settings SET is_active=TRUE, deleted_at=NULL WHERE role_key IN ('admin','user')",
     ]
     with engine.begin() as conn:
@@ -208,10 +209,10 @@ def vector_search(
         if document_ids:
             query = query.filter(DocumentChunk.document_id.in_(document_ids))
         if metadata_filter:
-            # Empty metadata means "shared/unclassified", not "invisible".
+            # Only explicitly public chunks may bypass a role metadata filter.
             query = query.filter(or_(
                 DocumentChunk.meta_tags.contains(metadata_filter),
-                DocumentChunk.meta_tags == {},
+                DocumentChunk.meta_tags.contains({"visibility": "public"}),
             ))
         query = query.filter(DocumentChunk.deleted_at.is_(None))
         # Fetch a wider pool because manuals often repeat the same running
@@ -250,15 +251,20 @@ def keyword_search(
     session = get_session()
     try:
         ts_query = keywords.strip()
-        query = text("""
+        document_clause = " AND document_id = ANY(:document_ids)" if document_ids else ""
+        query = text(f"""
             SELECT id, document_id, content, document_name, page_number, heading, has_table,
                    ts_rank(to_tsvector('simple', content), plainto_tsquery('simple', :query)) AS rank
             FROM document_chunks
             WHERE to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
+              AND deleted_at IS NULL
+              {document_clause}
             ORDER BY rank DESC
             LIMIT :limit
         """)
         params = {"query": ts_query, "limit": top_k}
+        if document_ids:
+            params["document_ids"] = document_ids
         result = session.execute(query, params)
         return [
             {
@@ -393,7 +399,9 @@ def search_chunks_with_filter(
                 FROM document_chunks
                 WHERE (to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
                        OR content ILIKE '%' || :raw_query || '%')
-                  AND (metadata @> CAST(:filter_json AS jsonb) OR metadata = '{{}}'::jsonb)
+                  AND (metadata @> CAST(:filter_json AS jsonb)
+                       OR metadata @> '{{"visibility":"public"}}'::jsonb)
+                  AND deleted_at IS NULL
                   {document_clause}
                 ORDER BY rank DESC NULLS LAST
                 LIMIT :limit
@@ -406,6 +414,7 @@ def search_chunks_with_filter(
                 FROM document_chunks
                 WHERE (to_tsvector('simple', content) @@ plainto_tsquery('simple', :query)
                    OR content ILIKE '%' || :raw_query || '%')
+                  AND deleted_at IS NULL
                   {document_clause}
                 ORDER BY rank DESC NULLS LAST
                 LIMIT :limit

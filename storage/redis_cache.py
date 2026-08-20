@@ -147,3 +147,8 @@ def clear_all_caches():
 
 def is_connected() -> bool:
     return _get_client() is not None
+
+
+def get_redis() -> redis.Redis | None:
+    """Return the shared lazy client for infrastructure components."""
+    return _get_client()

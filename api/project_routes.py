@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 from datetime import datetime
@@ -10,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.auth_routes import get_current_user
-from storage.models import Document, Project
+from storage.models import AgentApproval, Document, Project
 from storage.pgvector_store import get_session
 
 router = APIRouter(prefix="/projects", tags=["项目工作区"])
@@ -46,7 +47,13 @@ class ProjectAgentRequest(BaseModel):
 
 
 class BatchFileWrite(BaseModel):
+    approval_id: str = Field(min_length=1, max_length=64)
     files: list[dict] = Field(min_length=1, max_length=20)
+
+
+def _changes_hash(files: list[dict]) -> str:
+    canonical = json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _can_access(project: Project, user: dict) -> bool:
@@ -123,6 +130,19 @@ def _discover_context(root: Path, manifest: list[str], prompt: str, requested: l
             if score:
                 ranked.append((score, relative))
         context_paths = [relative for _, relative in sorted(ranked, reverse=True)[:12]]
+        if not context_paths:
+            # Vague follow-ups such as “检查问题/实施” still need real project
+            # context. Prefer entry/config/source files instead of returning none.
+            priority_names = {"readme.md", "pyproject.toml", "package.json", "cmakelists.txt", "makefile", "main.py", "main.c", "app.py"}
+            candidates = []
+            for relative in manifest:
+                target = (root / relative).resolve()
+                if root not in target.parents or target.suffix.casefold() not in TEXT_EXTENSIONS or not target.is_file() or target.stat().st_size > 256 * 1024:
+                    continue
+                score = 10 if target.name.casefold() in priority_names else 1
+                score += max(0, 5 - len(Path(relative).parts))
+                candidates.append((score, relative))
+            context_paths = [relative for _, relative in sorted(candidates, reverse=True)[:12]]
     selected, total = [], 0
     for relative in context_paths:
         target = (root / relative).resolve()
@@ -364,15 +384,59 @@ def propose_project_changes(project_id: str, req: ProjectAgentRequest, user: dic
             continue
         _safe_path(project_id, path)
         safe_files.append({"path": path, "content": content})
-    return {"summary": str(proposal.get("summary", "")), "files": safe_files, "context_paths": context_paths}
+    approval_id = None
+    if safe_files:
+        session = get_session()
+        try:
+            approval = AgentApproval(
+                project_id=project_id,
+                requested_by=user.get("user_id", ""),
+                role_key=req.role or "",
+                request_text=req.prompt,
+                proposed_changes=safe_files,
+                payload_hash=_changes_hash(safe_files),
+                status="pending",
+            )
+            session.add(approval)
+            session.commit()
+            session.refresh(approval)
+            approval_id = approval.id
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+    return {"summary": str(proposal.get("summary", "")), "files": safe_files,
+            "context_paths": context_paths, "approval_id": approval_id}
 
 
 @router.post("/{project_id}/agent/apply")
 def apply_project_changes(project_id: str, req: BatchFileWrite, user: dict = Depends(get_current_user)):
-    """Atomically validate all proposed paths before applying any file."""
+    """Apply only the exact, persisted proposal after an explicit user approval."""
     session = get_session()
     try:
         project = _get_project(session, project_id, user)
+        approval = session.query(AgentApproval).filter(
+            AgentApproval.id == req.approval_id,
+            AgentApproval.project_id == project_id,
+            AgentApproval.requested_by == user.get("user_id", ""),
+        ).with_for_update().first()
+        if not approval:
+            raise HTTPException(status_code=404, detail="审批记录不存在")
+        if approval.status != "pending":
+            raise HTTPException(status_code=409, detail=f"审批记录状态为 {approval.status}，不可重复应用")
+        if approval.payload_hash != _changes_hash(req.files):
+            raise HTTPException(status_code=409, detail="提交内容与已审核提案不一致")
+        approval.status = "approved"
+        approval.approved_by = user.get("user_id", "")
+        approval.approved_at = datetime.utcnow()
+        session.commit()
+    except HTTPException:
+        session.rollback()
+        raise
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
     validated = []
@@ -381,16 +445,36 @@ def apply_project_changes(project_id: str, req: BatchFileWrite, user: dict = Dep
         if not path or not isinstance(content, str) or len(content.encode("utf-8")) > MAX_FILE_BYTES:
             raise HTTPException(status_code=422, detail=f"无效文件修改: {path}")
         validated.append((_safe_path(project_id, path), path, content))
-    for target, _, content in validated:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temp = target.with_suffix(target.suffix + ".agent.tmp")
-        temp.write_text(content, encoding="utf-8")
-    for target, _, _ in validated:
-        target.with_suffix(target.suffix + ".agent.tmp").replace(target)
+    staged = []
+    try:
+        for target, _, content in validated:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_suffix(target.suffix + f".{req.approval_id}.agent.tmp")
+            temp.write_text(content, encoding="utf-8")
+            staged.append((temp, target))
+        for temp, target in staged:
+            temp.replace(target)
+    except Exception as exc:
+        for temp, _ in staged:
+            temp.unlink(missing_ok=True)
+        session = get_session()
+        try:
+            approval = session.get(AgentApproval, req.approval_id)
+            if approval:
+                approval.status = "failed"
+                approval.error_message = str(exc)[:2000]
+                session.commit()
+        finally:
+            session.close()
+        raise HTTPException(status_code=500, detail="应用项目修改失败") from exc
     session = get_session()
     try:
         project = _get_project(session, project_id, user)
         project.updated_at = datetime.utcnow()
+        approval = session.get(AgentApproval, req.approval_id)
+        if approval:
+            approval.status = "applied"
+            approval.applied_at = datetime.utcnow()
         session.commit()
     finally:
         session.close()

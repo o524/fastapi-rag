@@ -8,7 +8,7 @@ from typing import Generator
 from document_parser.pipeline import DocumentParserPipeline
 from rag.embedding import get_embeddings_batch, get_embedding
 from rag.retriever import hybrid_retrieve, hybrid_retrieve_with_diagnostics
-from rag.generator import generate_answer, generate_with_stream
+from rag.generator import generate_answer, generate_with_stream, get_last_usage
 from rag.context import ContextManager
 from storage.pgvector_store import (
     insert_chunks,
@@ -88,6 +88,7 @@ class RAGPipeline:
         model_id: str | None = None,
         user_id: str = "",
         supplemental_context: str = "",
+        supplemental_sources: list[str] | None = None,
     ) -> dict:
         """
         核心问答接口 — 支持岗位角色动态过滤
@@ -123,8 +124,10 @@ class RAGPipeline:
 
         token_count = len(context_text) // 2
         answer = generate_answer(
-            question, context_text, history, system_prompt=system_prompt, model_id=model_id
+            question, context_text, history, system_prompt=system_prompt, model_id=model_id,
+            actor_id=user_id,
         )
+        usage = get_last_usage()
 
         context_mgr.add_turn("user", question)
         message_id = context_mgr.add_turn("assistant", answer)
@@ -139,6 +142,8 @@ class RAGPipeline:
             }
             for r in retrieved
         ]
+        sources.extend({"document_name": path, "page_number": 0, "heading": "本地项目源码",
+                        "score": 1.0, "snippet": "本地项目文件"} for path in (supplemental_sources or []))
 
         result = {
             "question": question,
@@ -147,8 +152,9 @@ class RAGPipeline:
             "session_id": session_id,
             "message_id": message_id,
             "token_usage": {
-                "context_tokens": token_count,
-                "answer_tokens": len(answer) // 2,
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                "total_tokens": usage.total_tokens,
             },
             "retrieval": retrieval_diagnostics,
         }
@@ -166,6 +172,7 @@ class RAGPipeline:
         model_id: str | None = None,
         user_id: str = "",
         supplemental_context: str = "",
+        supplemental_sources: list[str] | None = None,
     ) -> Generator[str, None, None]:
         from storage.runtime_config import refresh_runtime_config
         refresh_runtime_config()
@@ -194,8 +201,7 @@ class RAGPipeline:
         if prompt_suffix:
             system_prompt = system_prompt + "\n\n" + prompt_suffix
 
-        sources = json.dumps(
-            [
+        source_items = [
                 {
                     "document_name": r["document_name"],
                     "page_number": r["page_number"],
@@ -204,21 +210,24 @@ class RAGPipeline:
                     "snippet": r["content"][:200],
                 }
                 for r in retrieved
-            ],
-            ensure_ascii=False,
-        )
+            ]
+        source_items.extend({"document_name": path, "page_number": 0, "heading": "本地项目源码",
+                             "score": 1.0, "snippet": "本地项目文件"} for path in (supplemental_sources or []))
+        sources = json.dumps(source_items, ensure_ascii=False)
 
         yield f"data: {json.dumps({'type': 'meta', 'session_id': session_id, 'sources': json.loads(sources), 'retrieval': retrieval_diagnostics}, ensure_ascii=False)}\n\n"
 
         full_answer = ""
         for token in generate_with_stream(
-            question, context_text, history, system_prompt=system_prompt, model_id=model_id
+            question, context_text, history, system_prompt=system_prompt, model_id=model_id,
+            actor_id=user_id,
         ):
             full_answer += token
             yield f"data: {json.dumps({'type': 'token', 'content': token}, ensure_ascii=False)}\n\n"
 
         message_id = context_mgr.add_turn("assistant", full_answer)
-        yield f"data: {json.dumps({'type': 'done', 'message_id': message_id, 'token_usage': {'answer_tokens': len(full_answer) // 2}}, ensure_ascii=False)}\n\n"
+        usage = get_last_usage()
+        yield f"data: {json.dumps({'type': 'done', 'message_id': message_id, 'token_usage': {'prompt_tokens': usage.prompt_tokens, 'completion_tokens': usage.completion_tokens, 'total_tokens': usage.total_tokens}}, ensure_ascii=False)}\n\n"
 
     def get_history(self, session_id: str, user_id: str = "") -> list[dict]:
         return ContextManager(session_id, user_id).get_history()

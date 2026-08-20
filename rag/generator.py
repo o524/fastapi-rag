@@ -1,7 +1,15 @@
 from openai import OpenAI
+from contextvars import ContextVar
 import config
+from backend.core.llm_gateway import LLMGateway, Usage
 
 client = OpenAI(api_key=config.OPENAI_API_KEY, base_url=config.OPENAI_BASE_URL)
+gateway = LLMGateway()
+_last_usage: ContextVar[Usage] = ContextVar("last_llm_usage", default=Usage())
+
+
+def get_last_usage() -> Usage:
+    return _last_usage.get()
 
 
 def reload_default_client() -> None:
@@ -39,6 +47,15 @@ def _get_model_name(model_id: str | None = None) -> str:
     return config.OPENAI_MODEL
 
 
+def _get_provider_id(model_id: str | None = None) -> str:
+    try:
+        from backend.core.model_router import get_router
+        cfg = get_router().get_config(model_id)
+        return cfg.id if cfg else "default"
+    except Exception:
+        return "default"
+
+
 def generate_answer(
     question: str,
     context: str,
@@ -46,6 +63,7 @@ def generate_answer(
     temperature: float | None = None,
     system_prompt: str | None = None,
     model_id: str | None = None,
+    actor_id: str = "",
 ) -> str:
     """
     生成回答 — 支持自定义 system_prompt（用于岗位角色话术注入）
@@ -67,13 +85,17 @@ def generate_answer(
     if c is None:
         raise RuntimeError("所选模型尚未配置 API Key 或 Base URL，请在管理端完成配置")
     model = _get_model_name(model_id)
-    response = c.chat.completions.create(
+    result = gateway.complete(
+        client=c,
+        provider_id=_get_provider_id(model_id),
+        actor_id=actor_id,
         model=model,
         messages=messages,
         temperature=temperature,
         max_tokens=2000,
     )
-    return response.choices[0].message.content or ""
+    _last_usage.set(result.usage)
+    return result.content
 
 
 def generate_with_stream(
@@ -83,6 +105,7 @@ def generate_with_stream(
     temperature: float | None = None,
     system_prompt: str | None = None,
     model_id: str | None = None,
+    actor_id: str = "",
 ):
     if temperature is None:
         temperature = config.TEMPERATURE
@@ -101,16 +124,19 @@ def generate_with_stream(
     if c is None:
         raise RuntimeError("所选模型尚未配置 API Key 或 Base URL，请在管理端完成配置")
     model = _get_model_name(model_id)
-    stream = c.chat.completions.create(
+    for text, usage in gateway.stream(
+        client=c,
+        provider_id=_get_provider_id(model_id),
+        actor_id=actor_id,
         model=model,
         messages=messages,
         temperature=temperature,
         max_tokens=2000,
-        stream=True,
-    )
-    for chunk in stream:
-        if chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    ):
+        if usage:
+            _last_usage.set(usage)
+        if text:
+            yield text
 
 
 def _build_user_content(question: str, context: str) -> str:

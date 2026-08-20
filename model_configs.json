@@ -11,12 +11,12 @@
   },
   {
     "id": "deepseek",
-    "name": "DeepSeek 免费",
+    "name": "DeepSeek",
     "base_url": "https://api.deepseek.com",
-    "api_key": "sk-请替换为你的DeepSeek_API_Key",
+    "api_key": "sk-粘贴你的DeepSeek_API_Key到这里",
     "model": "deepseek-chat",
     "embedding_model": "text-embedding-ada-002",
-    "is_active": false,
+    "is_active": true,
     "provider": "deepseek"
   },
   {
@@ -33,10 +33,10 @@
     "id": "gpt4o",
     "name": "ofox",
     "base_url": "https://api.ofox.ai/v1",
-    "api_key": "sk-of-请替换为你的ofox_API_Key",
+    "api_key": "sk-of-vTvVsoplFYygzgquFXilgiVTxtTyxHuNwVmBARWOAxoUgHaJjMTUNBADmSFitBoe",
     "model": "gpt-4o-mini",
     "embedding_model": "text-embedding-3-small",
-    "is_active": true,
+    "is_active": false,
     "provider": "openai"
   }
 ]

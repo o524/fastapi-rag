@@ -89,10 +89,10 @@ def _validate_question(question: str) -> None:
         raise HTTPException(status_code=400, detail="检测到 Prompt 注入风险")
 
 
-def _project_scope(req: RAGQueryRequest, user: dict) -> tuple[list[str] | None, str, str, str]:
+def _project_scope(req: RAGQueryRequest, user: dict) -> tuple[list[str] | None, str, str, str, list[str]]:
     """Resolve a project into its knowledge documents and project instructions."""
     if not req.project_id:
-        return req.document_ids, "", "", ""
+        return req.document_ids, "", "", "", []
     from storage.models import Document, Project
     from storage.pgvector_store import get_session
     session = get_session()
@@ -112,7 +112,8 @@ def _project_scope(req: RAGQueryRequest, user: dict) -> tuple[list[str] | None, 
         from api.project_routes import get_project_query_context
         project_context = get_project_query_context(req.project_id, user, req.question)
         return (ids or ["__empty_project__"], project.instructions or "",
-                project_context.get("content", ""), project_context.get("role", ""))
+                project_context.get("content", ""), project_context.get("role", ""),
+                project_context.get("paths", []))
     finally:
         session.close()
 
@@ -134,7 +135,7 @@ def rag_query(
     _validate_question(req.question)
 
     # ★ 获取用户岗位角色信息
-    document_ids, project_instructions, project_context, project_role = _project_scope(req, user)
+    document_ids, project_instructions, project_context, project_role, project_paths = _project_scope(req, user)
     role_info = get_user_role_info(user, req.role or project_role or None)
     metadata_filter = role_info.get("metadata_filter") or None
     prompt_suffix = role_info.get("prompt_suffix", "")
@@ -152,6 +153,7 @@ def rag_query(
             model_id=req.model_id,
             user_id=user.get("user_id", ""),
             supplemental_context=project_context,
+            supplemental_sources=project_paths,
         )
         return RAGQueryResponse(**result)
     except Exception as e:
@@ -168,7 +170,7 @@ async def rag_query_stream(
     _validate_question(req.question)
 
     # ★ 获取用户岗位角色信息
-    document_ids, project_instructions, project_context, project_role = _project_scope(req, user)
+    document_ids, project_instructions, project_context, project_role, project_paths = _project_scope(req, user)
     role_info = get_user_role_info(user, req.role or project_role or None)
     metadata_filter = role_info.get("metadata_filter") or None
     prompt_suffix = role_info.get("prompt_suffix", "")
@@ -187,6 +189,7 @@ async def rag_query_stream(
                 model_id=req.model_id,
                 user_id=user.get("user_id", ""),
                 supplemental_context=project_context,
+                supplemental_sources=project_paths,
             ):
                 yield chunk
         except Exception as e:

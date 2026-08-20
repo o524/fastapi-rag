@@ -22,6 +22,25 @@ class Project(Base):
     deleted_at = Column(DateTime, nullable=True, index=True)
 
 
+class AgentApproval(Base):
+    """Durable review record for project-agent file changes."""
+    __tablename__ = "agent_approvals"
+
+    id = Column(String(64), primary_key=True, default=lambda: uuid.uuid4().hex)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False, index=True)
+    requested_by = Column(String(64), nullable=False, index=True)
+    role_key = Column(String(64), default="")
+    request_text = Column(Text, nullable=False)
+    proposed_changes = Column(JSONB, nullable=False, default=list)
+    payload_hash = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False, default="pending", index=True)
+    approved_by = Column(String(64), default="")
+    approved_at = Column(DateTime, nullable=True)
+    applied_at = Column(DateTime, nullable=True)
+    error_message = Column(Text, default="")
+    created_at = Column(DateTime, default=func.now(), nullable=False)
+
+
 class User(Base):
     """
     用户模型 — 支持特异性研发岗位角色
