@@ -1,14 +1,14 @@
-2026/08/20-17:45:34.590 a264 Reusing MANIFEST G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\IndexedDB\https_chat.deepseek.com_0.indexeddb.leveldb/MANIFEST-000001
-2026/08/20-17:45:34.590 a264 Recovering log #29
-2026/08/20-17:45:34.591 a264 Reusing old log G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\IndexedDB\https_chat.deepseek.com_0.indexeddb.leveldb/000029.log 
-2026/08/20-17:45:34.591 a264 Delete type=2 #27
-2026/08/20-17:45:34.720 ce2c Level-0 table #34: started
-2026/08/20-17:45:34.891 ce2c Level-0 table #34: 1626 bytes OK
-2026/08/20-17:45:34.966 ce2c Delete type=0 #29
-2026/08/20-17:45:34.967 ce2c Manual compaction at level-0 from '\x00\x0a\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x0b\x00\x00\x00' @ 0 : 0; will stop at '\x00\x0a\x00\x00\xc8 \x00l\x00o\x00c\x00a\x00l\x00-\x00f\x00o\x00r\x00a\x00g\x00e\x00-\x00d\x00e\x00t\x00e\x00c\x00t\x00-\x00b\x00l\x00o\x00b\x00-\x00s\x00u\x00p\x00p\x00o\x00r\x00t' @ 871 : 1
-2026/08/20-17:45:34.983 ce2c Compacting 1@0 + 1@1 files
-2026/08/20-17:45:35.092 ce2c Generated table #35@0: 22 keys, 571 bytes
-2026/08/20-17:45:35.092 ce2c Compacted 1@0 + 1@1 files => 571 bytes
-2026/08/20-17:45:35.133 ce2c compacted to: files[ 0 1 1 0 0 0 0 ]
-2026/08/20-17:45:35.134 ce2c Delete type=2 #34
-2026/08/20-17:45:35.134 ce2c Manual compaction at level-0 from '\x00\x0a\x00\x00\xc8 \x00l\x00o\x00c\x00a\x00l\x00-\x00f\x00o\x00r\x00a\x00g\x00e\x00-\x00d\x00e\x00t\x00e\x00c\x00t\x00-\x00b\x00l\x00o\x00b\x00-\x00s\x00u\x00p\x00p\x00o\x00r\x00t' @ 871 : 1 .. '\x00\x0b\x00\x00\x00' @ 0 : 0; will stop at (end)
+2026/08/20-17:59:05.527 cc3c Reusing MANIFEST G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\IndexedDB\https_chat.deepseek.com_0.indexeddb.leveldb/MANIFEST-000001
+2026/08/20-17:59:05.527 cc3c Recovering log #37
+2026/08/20-17:59:05.528 cc3c Reusing old log G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\IndexedDB\https_chat.deepseek.com_0.indexeddb.leveldb/000037.log 
+2026/08/20-17:59:05.528 cc3c Delete type=2 #35
+2026/08/20-17:59:05.586 68a0 Level-0 table #42: started
+2026/08/20-17:59:05.626 68a0 Level-0 table #42: 1625 bytes OK
+2026/08/20-17:59:05.652 68a0 Delete type=0 #37
+2026/08/20-17:59:05.653 68a0 Manual compaction at level-0 from '\x00\x0c\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x0d\x00\x00\x00' @ 0 : 0; will stop at '\x00\x0c\x00\x00\xc8 \x00l\x00o\x00c\x00a\x00l\x00-\x00f\x00o\x00r\x00a\x00g\x00e\x00-\x00d\x00e\x00t\x00e\x00c\x00t\x00-\x00b\x00l\x00o\x00b\x00-\x00s\x00u\x00p\x00p\x00o\x00r\x00t' @ 1079 : 1
+2026/08/20-17:59:05.660 68a0 Compacting 1@0 + 1@1 files
+2026/08/20-17:59:05.919 68a0 Generated table #43@0: 22 keys, 569 bytes
+2026/08/20-17:59:05.919 68a0 Compacted 1@0 + 1@1 files => 569 bytes
+2026/08/20-17:59:06.011 68a0 compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/08/20-17:59:06.011 68a0 Delete type=2 #42
+2026/08/20-17:59:06.011 68a0 Manual compaction at level-0 from '\x00\x0c\x00\x00\xc8 \x00l\x00o\x00c\x00a\x00l\x00-\x00f\x00o\x00r\x00a\x00g\x00e\x00-\x00d\x00e\x00t\x00e\x00c\x00t\x00-\x00b\x00l\x00o\x00b\x00-\x00s\x00u\x00p\x00p\x00o\x00r\x00t' @ 1079 : 1 .. '\x00\x0d\x00\x00\x00' @ 0 : 0; will stop at (end)

@@ -148,25 +148,31 @@ def _get_latest_response():
                 () => {
                     const ta = document.querySelector('textarea');
                     if (!ta) return '';
-                    let chat = ta;
-                    for (let i = 0; i < 20; i++) {
-                        chat = chat.parentElement;
-                        if (!chat) break;
-                        const kids = chat.children;
-                        if (kids.length >= 2) {
-                            const first = kids[0];
-                            const last = kids[kids.length - 1];
-                            if (first.tagName !== last.tagName) continue;
-                            const ft = (first.textContent || '').trim();
-                            const lt = (last.textContent || '').trim();
-                            if (ft.length > 10 && lt.length > 10 && ft !== lt) {
-                                return lt;
+                    let cur = ta;
+                    for (let i = 0; i < 12; i++) {
+                        cur = cur.parentElement;
+                        if (!cur) break;
+                        const kids = Array.from(cur.children);
+                        for (const kid of kids) {
+                            const t = (kid.textContent || '').trim();
+                            if (t.length > 100 && t.length < 50000 && !/\\u5f00\\u542f\\u65b0\\u5bf9\\u8bdd/.test(t)) {
+                                return JSON.stringify({
+                                    path: i,
+                                    tag: kid.tagName,
+                                    cls: (kid.className||'').toString().slice(0, 60),
+                                    len: t.length,
+                                    text: t
+                                });
                             }
                         }
                     }
                     return '';
                 }
             """)
+            data = json.loads(latest)
+            if isinstance(data, dict):
+                logger.info(f"找到: tag={data.get('tag')} cls={data.get('cls')} len={data.get('len')}")
+                latest = data.get('text', '')
             if not latest or len(latest) < 10:
                 continue
             if latest == prev:
