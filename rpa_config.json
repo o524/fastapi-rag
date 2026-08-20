@@ -1,0 +1,80 @@
+{
+  "base_url": "http://localhost:8000",
+  "admin_credentials": {
+    "username": "admin",
+    "password": "admin123"
+  },
+  "headless": false,
+  "storage_state_file": ".rpa_auth_state.json",
+  "tasks": {
+    "roles": [
+      {
+        "action": "create",
+        "role_key": "esp32_embedded",
+        "name": "ESP32嵌入式开发",
+        "description": "专注于ESP32芯片固件开发",
+        "programming_style": "使用ESP-IDF框架，C/C++为主，重视内存效率和低功耗设计",
+        "focus_areas": "FreeRTOS任务调度、WiFi/BLE协议栈、GPIO/SPI/I2C驱动、OTA升级",
+        "considerations": "注意堆栈大小限制、中断优先级、Flash分区布局、电源管理",
+        "prompt_suffix": "请以ESP32嵌入式专家的身份回答，优先考虑代码的可靠性和资源效率。",
+        "metadata_filter": {"chip_platform": "ESP32"},
+        "is_active": true
+      },
+      {
+        "action": "update",
+        "role_key": "esp32_embedded",
+        "name": "ESP32嵌入式开发专家",
+        "description": "ESP32全系列芯片底层驱动与系统开发",
+        "programming_style": "ESP-IDF v5.x + Arduino Core，C/C++为主，模块化设计",
+        "focus_areas": "FreeRTOS、WiFi/BLE Mesh、LVGL图形界面、音频DSP",
+        "considerations": "高低温环境适配、EMC电磁兼容、Flash磨损均衡",
+        "prompt_suffix": "你是ESP32芯片专家，请用简洁专业的语言回答，给出可编译的代码示例。",
+        "metadata_filter": {"chip_platform": "ESP32"},
+        "is_active": true
+      },
+      {
+        "action": "create",
+        "role_key": "linux_kernel",
+        "name": "Linux内核开发",
+        "description": "Linux内核驱动及系统编程",
+        "programming_style": "C语言，遵循Linux内核编码规范",
+        "focus_areas": "设备驱动模型、内存管理、进程调度、中断处理、DMA",
+        "considerations": "内核态代码安全第一，避免死锁和race condition",
+        "prompt_suffix": "请以Linux内核开发者的身份回答，遵守内核代码规范。",
+        "metadata_filter": {"platform": "Linux"},
+        "is_active": true
+      }
+    ],
+    "documents": [
+      {
+        "action": "upload",
+        "file_path": "G:/WYB/ai_open/fastapi-rag/tests/test_data/sample.pdf",
+        "project_id": "",
+        "wait_for_parse": true,
+        "poll_interval_seconds": 3,
+        "max_wait_seconds": 300
+      }
+    ],
+    "model_config": {
+      "action": "update",
+      "model_id": "deepseek",
+      "name": "DeepSeek",
+      "base_url": "https://api.deepseek.com",
+      "api_key": "sk-你的DeepSeek_API_Key",
+      "model": "deepseek-chat",
+      "embedding_model": "text-embedding-ada-002",
+      "is_active": true
+    },
+    "system_settings": {
+      "openai_api_key": "sk-你的API_Key",
+      "openai_base_url": "https://api.deepseek.com",
+      "openai_model": "deepseek-chat",
+      "embedding_model": "text-embedding-3-small",
+      "temperature": 0.3,
+      "chunk_size": 500,
+      "chunk_overlap": 50,
+      "top_k": 5,
+      "max_context_tokens": 4000
+    }
+  }
+}
