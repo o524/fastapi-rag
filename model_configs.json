@@ -10,13 +10,27 @@
     "provider": "groq"
   },
   {
+    "id": "deepseek_web",
+    "name": "DeepSeek 网页版",
+    "base_url": "https://chat.deepseek.com",
+    "api_key": "",
+    "model": "deepseek-chat",
+    "embedding_model": "text-embedding-ada-002",
+    "is_active": true,
+    "provider": "deepseek_web",
+    "extra": {
+      "username": "18623796697",
+      "password": "Wu123456"
+    }
+  },
+  {
     "id": "deepseek",
     "name": "DeepSeek",
     "base_url": "https://api.deepseek.com",
     "api_key": "sk-粘贴你的DeepSeek_API_Key到这里",
     "model": "deepseek-chat",
     "embedding_model": "text-embedding-ada-002",
-    "is_active": true,
+    "is_active": false,
     "provider": "deepseek"
   },
   {

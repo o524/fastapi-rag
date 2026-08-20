@@ -1,0 +1,6 @@
+2026/08/20-17:51:41.757 12f10 Reusing MANIFEST G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\Local Storage\leveldb/MANIFEST-000001
+2026/08/20-17:51:41.762 12f10 Recovering log #12
+2026/08/20-17:51:41.763 12f10 Reusing old log G:\WYB\ai_open\fastapi-rag\.deepseek_browser_data\Default\Local Storage\leveldb/000012.log 
+2026/08/20-17:52:41.765 130c8 Level-0 table #17: started
+2026/08/20-17:52:41.803 130c8 Level-0 table #17: 18535 bytes OK
+2026/08/20-17:52:41.830 130c8 Delete type=0 #12

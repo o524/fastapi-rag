@@ -8,6 +8,8 @@
 """
 import json
 import logging
+import time
+import threading
 from pathlib import Path
 from typing import Optional
 from dataclasses import dataclass, field
@@ -44,8 +46,10 @@ class ModelRouter:
             try:
                 data = json.loads(MODEL_CONFIGS_FILE.read_text(encoding="utf-8"))
                 for item in data:
-                    cfg = ModelConfig(**{k: item.get(k, "") for k in ModelConfig.__dataclass_fields__})
+                    cfg = ModelConfig(**{k: item.get(k, "") if k != "extra" else item.get(k, {}) for k in ModelConfig.__dataclass_fields__})
                     self._configs[cfg.id] = cfg
+                    if cfg.provider == "deepseek_web":
+                        continue
                     if cfg.api_key and cfg.base_url:
                         self._clients[cfg.id] = OpenAI(
                             api_key=cfg.api_key,
@@ -68,10 +72,20 @@ class ModelRouter:
 
     def get_client(self, model_id: str | None = None) -> OpenAI | None:
         if model_id:
-            return self._clients.get(model_id)
+            client = self._clients.get(model_id)
+            if client is not None:
+                return client
+            cfg = self._configs.get(model_id)
+            if cfg and cfg.provider == "deepseek_web":
+                from backend.core.deepseek_web import get_client as get_web
+                return get_web()
+            return None
         active = self.get_active()
         if active and active.id in self._clients:
             return self._clients[active.id]
+        if active and active.provider == "deepseek_web":
+            from backend.core.deepseek_web import get_client as get_web
+            return get_web()
         return None
 
     def list_models(self) -> list[dict]:
